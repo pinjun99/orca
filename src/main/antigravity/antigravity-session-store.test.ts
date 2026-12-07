@@ -328,6 +328,66 @@ describe('antigravity per-chat session store', () => {
     expect(await readFile(join(canonical, 'conversations', `${convB}.db`), 'utf8')).toBe('canon-b')
   })
 
+  it('pins a relative per-chat slot to the gemini dir it was prepared in when agy HOME changes', async () => {
+    const { root, dataDir, userHome, geminiDir } = await makeRoot('orca-agy-home-wrap-')
+    // Deeper than the host home so `..` in the relative slot cannot land on the prepared directory.
+    const wrapperHome = join(root, 'wrapper', 'nested', 'home')
+    const wrapperEnv = { HOME: wrapperHome, USERPROFILE: wrapperHome }
+    const hostEnv = { HOME: userHome, USERPROFILE: userHome }
+    const host = await ANTIGRAVITY_LAUNCH_SPEC.prepareSessionStore!({
+      sessionId: 'chat-host',
+      dataDirectory: dataDir,
+      env: hostEnv,
+      assertCurrent: () => undefined
+    })
+    const hostSlot = antigravitySessionSlotDir(dataDir, 'chat-host')
+    expect(host?.args?.[0]).toBe('--gemini-dir')
+    expect(host?.args?.[1]).toBe(geminiDir)
+    expect(
+      resolveAntigravityBrainDir({
+        args: ['acp', ...(host?.args ?? [])],
+        env: wrapperEnv
+      })
+    ).toBe(join(hostSlot, 'brain'))
+
+    const copied = await prepareAntigravityCopySlot({
+      dataDirectory: dataDir,
+      sourceSessionId: 'chat-host',
+      providerSessionId: '55555555-6007-4ca0-8b42-e3223c31ac7b',
+      geminiDir,
+      isOrcaOwnedHome: false,
+      userHome,
+      isGoogleLogin: false,
+      clearOverrideAuthState: false
+    })
+    expect(
+      resolveAntigravityBrainDir({
+        args: ['acp', ...copied.args],
+        env: wrapperEnv
+      })
+    ).toBe(join(copied.slotDir, 'brain'))
+    await copied.cleanup()
+
+    // An Orca-owned profile keeps its own directory, not the host ~/.gemini.
+    const orcaHome = join(dataDir, 'antigravity-agy-chat')
+    const orca = await ANTIGRAVITY_LAUNCH_SPEC.prepareSessionStore!({
+      sessionId: 'chat-orca',
+      dataDirectory: dataDir,
+      accountHome: { variable: 'GEMINI_HOME', path: orcaHome },
+      env: hostEnv,
+      assertCurrent: () => undefined
+    })
+    const orcaSlot = antigravitySessionSlotDir(dataDir, 'chat-orca')
+    expect(orca?.args?.[0]).toBe('--gemini-dir')
+    expect(orca?.args?.[1]).toBe(orcaHome)
+    expect(
+      resolveAntigravityBrainDir({
+        args: ['acp', '--gemini-dir', join(userHome, '.gemini'), ...(orca?.args ?? [])],
+        env: wrapperEnv
+      })
+    ).toBe(join(orcaSlot, 'brain'))
+  })
+
   it('wires unpooled ANTIGRAVITY_LAUNCH_SPEC slots, last-flag brain dir, and isolated fork/CLI copy', async () => {
     const { dataDir, userHome, geminiDir, canonical } = await makeRoot('orca-agy-fork-')
     expect('sharedServer' in ANTIGRAVITY_LAUNCH_SPEC).toBe(false)
@@ -341,7 +401,9 @@ describe('antigravity per-chat session store', () => {
       env: testEnv,
       assertCurrent: () => undefined
     })
-    expect(slotArgs?.args?.[0]).toBe('--app-data-dir')
+    expect(slotArgs?.args?.[0]).toBe('--gemini-dir')
+    expect(slotArgs?.args?.[1]).toBe(geminiDir)
+    expect(slotArgs?.args?.[2]).toBe('--app-data-dir')
     const parentSlot = antigravitySessionSlotDir(dataDir, 'chat-parent')
     expect(
       resolveAntigravityBrainDir({

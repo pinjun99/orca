@@ -16,6 +16,7 @@ import { isSafeAntigravityConversationId } from './antigravity-brain-paths'
 import { stageAntigravitySessionMigration } from './antigravity-session-migration'
 import {
   antigravityCanonicalAppDataDir,
+  antigravitySessionSlotLaunchArgs,
   prepareAntigravitySessionStore,
   resolveAntigravitySessionSlot
 } from './antigravity-session-store'
@@ -78,7 +79,7 @@ export async function prepareAntigravityCopySlot(input: {
       .then(() => true)
       .catch(() => false))
   const slotSessionId = input.targetSessionId ?? `copy-${randomUUID()}`
-  const { appDataArg, slotDir } = resolveAntigravitySessionSlot(
+  const { appDataArg, slotDir, geminiDir } = resolveAntigravitySessionSlot(
     input.dataDirectory,
     slotSessionId,
     input.geminiDir
@@ -157,7 +158,7 @@ export async function prepareAntigravityCopySlot(input: {
     throw error
   }
   return {
-    args: ['--app-data-dir', appDataArg],
+    args: antigravitySessionSlotLaunchArgs(geminiDir, appDataArg),
     slotDir,
     finalize: async (copiedSessionId: string) => {
       if (input.targetSessionId) {
@@ -194,7 +195,11 @@ export const ANTIGRAVITY_SESSION_STORE_HOOKS: Pick<
     assertCurrent
   }) => {
     const ctx = resolveAgyStoreContext(accountHome, env, antigravityChatAuth)
-    const { appDataArg } = resolveAntigravitySessionSlot(dataDirectory, sessionId, ctx.geminiDir)
+    const { appDataArg, geminiDir } = resolveAntigravitySessionSlot(
+      dataDirectory,
+      sessionId,
+      ctx.geminiDir
+    )
     const { commitMigration, discardMigration } = await prepareAntigravitySessionStore({
       ...ctx,
       dataDirectory,
@@ -202,7 +207,11 @@ export const ANTIGRAVITY_SESSION_STORE_HOOKS: Pick<
       resumeNativeId,
       assertCurrent
     })
-    return { args: ['--app-data-dir', appDataArg], commitMigration, discardMigration }
+    return {
+      args: antigravitySessionSlotLaunchArgs(geminiDir, appDataArg),
+      commitMigration,
+      discardMigration
+    }
   },
   prepareCopyStore: ({ accountHome, env, antigravityChatAuth, ...rest }) =>
     prepareAntigravityCopySlot({

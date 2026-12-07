@@ -122,10 +122,19 @@ export function resolveAntigravitySessionSlot(dataDir: string, sessionId: string
   ]
   const rel = relative(resolvedGemini, desired)
   if (!isAbsolute(rel)) {
-    return { appDataArg: rel || '.', slotDir: desired }
+    return { appDataArg: rel || '.', slotDir: desired, geminiDir: resolvedGemini }
   }
   const hash = basename(desired)
-  return { appDataArg: join('sessions', hash), slotDir: join(resolvedGemini, 'sessions', hash) }
+  return {
+    appDataArg: join('sessions', hash),
+    slotDir: join(resolvedGemini, 'sessions', hash),
+    geminiDir: resolvedGemini
+  }
+}
+
+/** Names the gemini dir a relative slot was derived from so agy does not resolve it under a changed HOME (#59438). */
+export function antigravitySessionSlotLaunchArgs(geminiDir: string, appDataArg: string): string[] {
+  return ['--gemini-dir', geminiDir, '--app-data-dir', appDataArg]
 }
 
 export const antigravityCanonicalAppDataDir = (geminiDir: string, isOrcaOwnedHome: boolean) =>
