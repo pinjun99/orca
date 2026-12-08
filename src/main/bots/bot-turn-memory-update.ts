@@ -85,11 +85,14 @@ function topicEntryEnd(text: string, at: number): number | null {
   if (more?.[1] && (line === more[1] || lineEnd === -1)) {
     return at + more[1].length
   }
+  // A glued ", read it if relevant" shares this shape. Only a parsed fence is a fenced change.
   if (text.startsWith('Changed: memory/', at) && lineEnd !== -1 && !line.endsWith(TOPIC_READ_IT)) {
-    if (!/^Changed: memory\/[^\n]+$/.test(line)) {
-      return null
+    if (/^Changed: memory\/[^\n]+$/.test(line)) {
+      const fenced = labeledChangeEnd(text, lineEnd + 1)
+      if (fenced !== null) {
+        return fenced
+      }
     }
-    return labeledChangeEnd(text, lineEnd + 1)
   }
   if (text.startsWith('New: memory/', at) || text.startsWith('Changed: memory/', at)) {
     const suffixAt = text.indexOf(TOPIC_READ_IT, at)

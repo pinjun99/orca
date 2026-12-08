@@ -8,8 +8,10 @@ import {
 import type { AgentMessageSource } from '../../shared/agent-session/journal/agent-session-message-source'
 import { acpDispatchPrompt } from '../acp/turns/acp-prompt-content'
 import { botIdleItemsNote } from '../bots/bot-active-work'
-import { botMemoryTopicsUpdateText } from '../bots/bot-turn-memory-update'
+import { BOT_FIRST_RUN_RULES } from '../bots/bot-preamble'
+import { botMemoryTopicsUpdateText, botMemoryUpdateText } from '../bots/bot-turn-memory-update'
 import { digestAntigravityText } from './antigravity-transcript-prompt-digests'
+import { stripLeadingOrcaContextBlocks } from './antigravity-transcript-orca-notes'
 import {
   findAntigravityReconcileMatchedPrefix,
   type AntigravityJournalTurn,
@@ -373,9 +375,8 @@ it('keeps a native turn when a deleted topic is glued to a request that ends in 
   expect(items.some((item) => item.body.kind === 'status')).toBe(false)
 })
 
-it('does not match a user-typed deletion line that has no memory-update header', () => {
-  const prompt = 'continue'
-  const typed = 'Deleted: memory/plan.mdcontinue'
+function reconcilePrefix(prompt: string, transcriptText: string): number {
+  const stripped = stripLeadingOrcaContextBlocks(transcriptText)
   const journal: AntigravityJournalTurn = {
     userItemId: 'orca:msg',
     userTextDigest: digestAntigravityText(prompt),
@@ -394,15 +395,55 @@ it('does not match a user-typed deletion line that has no memory-update header',
     user: {
       recordId: 'step:0',
       role: 'user',
-      body: { kind: 'message', role: 'user', blocks: [{ type: 'text', text: typed }] },
+      body: { kind: 'message', role: 'user', blocks: [{ type: 'text', text: transcriptText }] },
       bodyDigest: 'unused',
-      fullText: typed,
-      boundedText: typed
+      fullText: transcriptText,
+      boundedText: transcriptText,
+      ...(stripped !== transcriptText ? { strippedFullText: stripped } : {})
     },
     assistants: [],
     hasAssistText: false,
     fullAssistDigest: null,
     boundedAssistDigest: null
   }
-  expect(findAntigravityReconcileMatchedPrefix([journal], [transcript])).toBe(0)
+  return findAntigravityReconcileMatchedPrefix([journal], [transcript])
+}
+
+it('does not match a user-typed deletion line that has no memory-update header', () => {
+  expect(reconcilePrefix('continue', 'Deleted: memory/plan.mdcontinue')).toBe(0)
+})
+
+it('does not match a request that quotes a deletion line after a real topics note', () => {
+  const topics = botMemoryTopicsUpdateText(
+    new Map(),
+    new Map([['notes.md', { fingerprint: 'fp', text: 'hello' }]])
+  )
+  if (!topics?.includes('New: memory/notes.md, read it if relevant')) {
+    throw new Error('topics fixture')
+  }
+  const request = 'Please explain this line:\nDeleted: memory/plan.mdcontinue'
+  expect(reconcilePrefix('continue', `${topics}\n\n${request}`)).toBe(0)
+})
+
+it('matches a glued deletion after earlier notes and a new topic entry', () => {
+  const topics = botMemoryTopicsUpdateText(
+    new Map([['plan.md', { fingerprint: 'old', text: 'plan' }]]),
+    new Map([['notes.md', { fingerprint: 'new', text: 'hello' }]])
+  )
+  const memory = botMemoryUpdateText(null, 'prefer ships on Friday')
+  if (
+    !topics?.includes('New: memory/notes.md, read it if relevant') ||
+    !topics.endsWith('Deleted: memory/plan.md') ||
+    !memory
+  ) {
+    throw new Error('topics fixture')
+  }
+  const prompt = 'continue'
+  const glued = `${topics}${prompt}`
+  expect(stripLeadingOrcaContextBlocks(`${memory}\n\n${glued}`)).toBe(
+    `Deleted: memory/plan.md${prompt}`
+  )
+  expect(reconcilePrefix(prompt, `${memory}\n\n${glued}`)).toBe(1)
+  expect(reconcilePrefix(prompt, `${BOT_FIRST_RUN_RULES}\n\n${glued}`)).toBe(1)
+  expect(reconcilePrefix(prompt, `${BOT_FIRST_RUN_RULES}\n\n${memory}\n\n${glued}`)).toBe(1)
 })

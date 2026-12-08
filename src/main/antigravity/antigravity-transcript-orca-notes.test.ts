@@ -159,6 +159,28 @@ it('strips only Orca ride-along notes, including ones glued to the next block', 
   ])
 })
 
+it('strips a changed topic whose read-it suffix is glued onto the next line', () => {
+  const changed = botMemoryTopicsUpdateText(
+    new Map([['plan.md', { fingerprint: 'a', text: null }]]),
+    new Map([['plan.md', { fingerprint: 'b', text: null }]])
+  )
+  const fenced = botMemoryTopicsUpdateText(
+    new Map([['plan.md', { fingerprint: 'a', text: '- ships on Friday' }]]),
+    new Map([['plan.md', { fingerprint: 'b', text: '- ships on Monday' }]])
+  )
+  if (
+    !changed?.endsWith('Changed: memory/plan.md, read it if relevant') ||
+    !fenced?.includes('Changed: memory/plan.md\n') ||
+    !fenced.includes('Added:\n')
+  ) {
+    throw new Error('changed topic fixture')
+  }
+  expect(stripLeadingOrcaContextBlocks(`${changed}continue\nwith deployment`)).toBe(
+    'continue\nwith deployment'
+  )
+  expect(stripLeadingOrcaContextBlocks(`${fenced}\n\nPlease deploy`)).toBe('Please deploy')
+})
+
 it('keeps a deleted memory name that does not end on the .md boundary', () => {
   const deleted = botMemoryTopicsUpdateText(
     new Map([['old.md', { fingerprint: 'fp', text: 'hello' }]]),

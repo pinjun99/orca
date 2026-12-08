@@ -63,6 +63,16 @@ function separatorEnd(text: string, at: number): number {
   return at
 }
 
+/** One leading note the stripper recognizes, including the break joined after it. */
+export function leadingRecognizedOrcaNoteEnd(text: string): number | null {
+  const end = noteEnd(text)
+  if (end === null || end <= 0 || end > text.length) {
+    return null
+  }
+  const next = separatorEnd(text, end)
+  return next > end ? next : null
+}
+
 /**
  * Removes leading ride-along notes Orca actually produced. Ambiguous text, including a person's
  * own `[Orca: ...]` line, is returned unchanged. Only the note and its separator go, so the

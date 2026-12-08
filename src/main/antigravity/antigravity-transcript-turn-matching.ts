@@ -9,10 +9,9 @@ import type {
   AgentJournalItemBody,
   AgentJournalRenderItem
 } from '../../shared/agent-session/journal/agent-session-journal-types'
-import { BOT_MEMORY_TOPICS_CHANGED } from '../bots/bot-turn-memory-update'
 import type { StructuredAgentSessionHistoryJournal } from '../native-chat/agent-session-wire/journal-ingress/structured-agent-session-journal-views'
+import { matchesDeletedTopicGlue } from './antigravity-transcript-deleted-topic-glue'
 import {
-  digestAntigravityText,
   matchesAntigravityAttachmentPromptText,
   matchesAntigravityPromptText
 } from './antigravity-transcript-prompt-digests'
@@ -76,33 +75,6 @@ export type AntigravityJournalTurn = {
   turnItemIds: Set<string>
   /** Sent during another message's turn and never replied to: agy may not have recorded it yet. */
   unansweredSteer: boolean
-}
-
-const DELETED_TOPIC_GLUE = 'Deleted: memory/'
-
-/** A deleted topic glued with no break stays in the raw prompt; the person's words follow its first `.md`. */
-function matchesDeletedTopicGlue(
-  transcriptText: string,
-  journalDigest: string,
-  journalLength: number
-): boolean {
-  const offset = transcriptText.length - journalLength
-  const lineStart = transcriptText.lastIndexOf('\n', Math.max(0, offset - 1)) + 1
-  const stem = transcriptText.slice(lineStart + DELETED_TOPIC_GLUE.length, offset - '.md'.length)
-  // The topics header is the lead the stripper requires, so a person's own deletion line is not a note.
-  if (
-    journalLength === 0 ||
-    offset < '.md'.length ||
-    !transcriptText.startsWith(`${BOT_MEMORY_TOPICS_CHANGED}\n`) ||
-    !transcriptText.startsWith('.md', offset - '.md'.length) ||
-    !transcriptText.startsWith(DELETED_TOPIC_GLUE, lineStart) ||
-    stem.includes('.md') ||
-    stem.includes('/') ||
-    stem.includes('\\')
-  ) {
-    return false
-  }
-  return digestAntigravityText(transcriptText.slice(offset)) === journalDigest
 }
 
 function antigravityUserPromptsMatch(
