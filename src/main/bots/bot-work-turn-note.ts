@@ -22,6 +22,116 @@ export function cleanBotWorkText(text: string): string {
 }
 
 const WORK_NOTE_PREFIX = "[Orca: this conversation's code work belongs to "
+const WORKER_STATES = ['idle', ...Object.values(STATE_WORDS)].toSorted(
+  (left, right) => right.length - left.length
+)
+
+function cleanedWorkText(text: string): boolean {
+  return cleanBotWorkText(text) === text
+}
+
+const REMOTE_STATES = new Set(['finished', 'finished with a failure', 'no longer running'])
+
+/** `worker "<title>"` plus the optional agent, workspace, host, and state this build writes. */
+function producerWorkerDescription(who: string): string | null {
+  const state = WORKER_STATES.find((word) => who.endsWith(`, ${word}`))
+  if (!state || !who.startsWith('worker "')) {
+    return null
+  }
+  const body = who.slice('worker "'.length, -`, ${state}`.length)
+  const quote = body.indexOf('"')
+  if (quote === -1 || !cleanedWorkText(body.slice(0, quote))) {
+    return null
+  }
+  let rest = body.slice(quote + 1)
+  if (rest.startsWith(' (')) {
+    const close = rest.indexOf(')')
+    if (close < 3) {
+      return null
+    }
+    rest = rest.slice(close + 1)
+  }
+  if (rest.length === 0 || (rest.startsWith(' on ') && cleanedWorkText(rest.slice(4)))) {
+    return state
+  }
+  if (!rest.startsWith(' in ')) {
+    return null
+  }
+  const place = rest.slice(4)
+  if (cleanedWorkText(place)) {
+    return state
+  }
+  let at = 0
+  for (;;) {
+    const hit = place.indexOf(' on ', at)
+    if (hit === -1) {
+      return null
+    }
+    if (cleanedWorkText(place.slice(0, hit)) && cleanedWorkText(place.slice(hit + 4))) {
+      return state
+    }
+    at = hit + 1
+  }
+}
+
+function producerSendCommand(command: string): boolean {
+  const prefix = `${BOT_ORCA_CLI} orchestration send --to dispatch:`
+  const id = command.startsWith(prefix) ? command.slice(prefix.length) : ''
+  return id.length > 0 && !/[\s`]/.test(id)
+}
+
+function unquoteHost(args: string): string | null {
+  if (!args.startsWith('"') || !args.endsWith('"') || args.length < 2) {
+    return null
+  }
+  let out = ''
+  const inner = args.slice(1, -1)
+  for (let i = 0; i < inner.length; i += 1) {
+    const char = inner[i]!
+    if (char !== '\\') {
+      out += char
+      continue
+    }
+    const next = inner[++i]
+    if (next === undefined || !'"\\$`'.includes(next)) {
+      return null
+    }
+    out += next
+  }
+  return out
+}
+
+function producerRemoteCommand(command: string): boolean {
+  const prefix = `${BOT_ORCA_CLI} orchestration worker-start --on `
+  const tail = " --spec '...'"
+  if (!command.startsWith(prefix) || !command.endsWith(tail)) {
+    return false
+  }
+  const args = command.slice(prefix.length, -tail.length)
+  const marker = ' --worktree id:'
+  let hostArg = args
+  let worktree: string | null = null
+  if (args.startsWith('"')) {
+    const quoteEnd = args.lastIndexOf('"')
+    const after = quoteEnd <= 0 ? args : args.slice(quoteEnd + 1)
+    if (quoteEnd <= 0 || (after.length > 0 && !after.startsWith(marker))) {
+      return false
+    }
+    hostArg = args.slice(0, quoteEnd + 1)
+    worktree = after.length === 0 ? null : after.slice(marker.length)
+  } else {
+    const at = args.lastIndexOf(marker)
+    if (at !== -1) {
+      hostArg = args.slice(0, at)
+      worktree = args.slice(at + marker.length)
+    }
+  }
+  if (worktree !== null && (worktree.length === 0 || /[\s`]/.test(worktree))) {
+    return false
+  }
+  const host = hostArg.startsWith('"') ? unquoteHost(hostArg) : hostArg
+  return host !== null && quoteArgument(host) === hostArg && cleanedWorkText(host)
+}
 
 /** Exclusive end of a work-routing note at the start of `text`, or null. */
 export function leadingBotWorkTurnNoteEnd(text: string): number | null {
@@ -42,31 +152,26 @@ export function leadingBotWorkTurnNoteEnd(text: string): number | null {
     '. Its server takes no follow-ups for it, so start a new worker in its workspace: `'
   const remoteAt = line.indexOf(remote)
   if (remoteAt > WORK_NOTE_PREFIX.length) {
-    const command = `${BOT_ORCA_CLI} orchestration worker-start --on `
-    const tail = " --spec '...'" + '`.' + ']'
-    const args = line.slice(remoteAt + remote.length, line.endsWith(tail) ? -tail.length : 0)
-    return line.endsWith(tail) &&
-      args.startsWith(command) &&
-      !line.slice(WORK_NOTE_PREFIX.length, remoteAt).includes(']')
+    const tail = '`.]'
+    if (!line.endsWith(tail)) {
+      return null
+    }
+    const who = line.slice(WORK_NOTE_PREFIX.length, remoteAt)
+    const command = line.slice(remoteAt + remote.length, -tail.length)
+    const state = producerWorkerDescription(who)
+    return state !== null && REMOTE_STATES.has(state) && producerRemoteCommand(command)
       ? end + 1
       : null
   }
   const send = '. Send follow-ups on this work to it with `'
   const sendAt = line.indexOf(send)
-  if (
-    sendAt <= WORK_NOTE_PREFIX.length ||
-    !line.endsWith('`; a new, unrelated request may start a new worker.]')
-  ) {
+  const localTail = '`; a new, unrelated request may start a new worker.]'
+  if (sendAt <= WORK_NOTE_PREFIX.length || !line.endsWith(localTail)) {
     return null
   }
   const who = line.slice(WORK_NOTE_PREFIX.length, sendAt)
-  const command = line.slice(sendAt + send.length, line.lastIndexOf('`'))
-  return who.length > 0 &&
-    !who.includes('[') &&
-    command.startsWith(`${BOT_ORCA_CLI} orchestration send --to dispatch:`) &&
-    command.length > `${BOT_ORCA_CLI} orchestration send --to dispatch:`.length
-    ? end + 1
-    : null
+  const command = line.slice(sendAt + send.length, -localTail.length)
+  return producerWorkerDescription(who) !== null && producerSendCommand(command) ? end + 1 : null
 }
 
 export function botWorkTurnNote({ row, worker, workspace }: BotWorkCheck): string {

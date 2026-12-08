@@ -11,8 +11,6 @@ export function normalizeAntigravityText(text: string): string {
   return text.replace(/\r\n?/g, '\n').trim()
 }
 
-export { stripLeadingOrcaContextBlocks } from './antigravity-transcript-orca-notes'
-
 export function digestAntigravityText(text: string): string {
   return createHash('sha256').update(text, 'utf8').digest('hex')
 }

@@ -14,6 +14,7 @@ import {
   revalidateAntigravitySourceStamp,
   type AntigravityTranscriptSource
 } from './antigravity-transcript-source-discovery'
+import { stripLeadingOrcaContextBlocks } from './antigravity-transcript-orca-notes'
 import {
   digestAntigravityText,
   extractAntigravityMessageText,
@@ -156,6 +157,11 @@ export async function readAntigravityTranscriptTurns(input: {
                   .flatMap((block) => (block.type === 'text' ? [block.text] : []))
                   .join('\n')
             )
+            // A note glued with one newline or none is not a `\n\n` suffix of this raw prompt.
+            const strippedFullText =
+              rawUser === undefined
+                ? undefined
+                : normalizeAntigravityText(stripLeadingOrcaContextBlocks(rawUser))
             const body = legacyItemBody(decoded.message, LEGACY_IMPORT_BLOCK_LIMITS)
             const boundedText = extractAntigravityMessageText(body).text
             const serializedBody = JSON.stringify(body)
@@ -191,6 +197,9 @@ export async function readAntigravityTranscriptTurns(input: {
               bodyDigest: digestAntigravityText(serializedBody),
               fullText,
               boundedText,
+              ...(strippedFullText !== undefined && strippedFullText !== fullText
+                ? { strippedFullText }
+                : {}),
               ...(legacyBoundedText !== undefined ? { legacyBoundedText } : {}),
               ...(legacyBodyDigest !== undefined ? { legacyBodyDigest } : {}),
               ...(altFullText !== undefined ? { altFullText } : {}),

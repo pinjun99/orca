@@ -286,3 +286,39 @@ it('does not rewind a native turn after a long legacy row that still stores the 
   expect(textOf(native.userItem.itemId)).toBe('Ship the release')
   expect(items.some((item) => item.body.kind === 'status')).toBe(false)
 })
+
+it('keeps long native turns when a known note is glued with one newline or none', async () => {
+  const sessionId = 'session-60491-glued-note-long-native'
+  const harness = await setupAntigravityReconcileHarness(sessionId)
+  const asked = `Please check the deploy\n${'y'.repeat(20_000)}`
+  const shipped = `Ship the release\n${'z'.repeat(20_000)}`
+  const live = await harness.openForWrite()
+  const first = await seedCompletedNativeTurn(live, {
+    sessionId,
+    clientMessageId: 'msg-long',
+    prompt: asked,
+    reply: 'Checked.',
+    turnIndex: 1
+  })
+  const second = await seedCompletedNativeTurn(live, {
+    sessionId,
+    clientMessageId: 'msg-next',
+    prompt: shipped,
+    reply: 'Shipped.',
+    turnIndex: 2
+  })
+  const cursor = live.cursor()
+  await live.close()
+  await harness.writeTranscript([
+    userLine(0, `${BOT_UNANSWERED_QUESTION_NOTE}\n${asked}`),
+    replyLine(1, 'Checked.'),
+    userLine(2, `${BOT_UNANSWERED_QUESTION_NOTE}${shipped}`),
+    replyLine(3, 'Shipped.')
+  ])
+
+  const reopened = await harness.openAtRest()
+  const items = await harness.readItems(reopened.journal)
+  expect(reopened.journal.cursor()).toEqual(cursor)
+  expect(userItemIds(items)).toEqual([first.userItem.itemId, second.userItem.itemId])
+  expect(items.some((item) => item.body.kind === 'status')).toBe(false)
+})

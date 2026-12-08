@@ -22,6 +22,8 @@ export type DecodedAntigravityStep = {
   bodyDigest: string
   fullText: string
   boundedText: string
+  /** Normalized full prompt with producer notes removed, when that differs from `fullText`. */
+  strippedFullText?: string
   altFullText?: string
   /** Bounded unstripped prompt a pre-strip import stored, when stripping changed the bubble. */
   legacyBoundedText?: string
@@ -95,6 +97,9 @@ function antigravityUserPromptsMatch(
   const candidates = [
     transcriptTurn.user.fullText,
     transcriptTurn.user.boundedText,
+    ...(transcriptTurn.user.strippedFullText !== undefined
+      ? [transcriptTurn.user.strippedFullText]
+      : []),
     ...(transcriptTurn.user.legacyBoundedText !== undefined
       ? [transcriptTurn.user.legacyBoundedText]
       : []),

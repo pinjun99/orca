@@ -74,6 +74,8 @@ function labeledChangeEnd(text: string, at: number): number | null {
 
 const TOPIC_READ_IT = `, ${COPY.readIt}`
 const TOPIC_MORE = /^(\(\d+ more changed; list memory\/ to see them\))/
+// readdir of memory/ yields one basename, and this build only reads names that end in `.md`.
+const DELETED_TOPIC = /^Deleted: memory\/[^/\n\\]*\.md$/
 
 /** Exclusive end of one topic entry at `at`. A glued tail stays outside a marker we can see. */
 function topicEntryEnd(text: string, at: number): number | null {
@@ -96,9 +98,9 @@ function topicEntryEnd(text: string, at: number): number | null {
     }
     return suffixAt + TOPIC_READ_IT.length
   }
-  // A deleted name has no closer, so only a newline bounds it. Glued text stays.
-  if (lineEnd !== -1 && /^Deleted: memory\/[^\n]+$/.test(line)) {
-    return lineEnd
+  // The `.md` name ends at a newline or the end of the text. Glued words stay.
+  if (DELETED_TOPIC.test(line)) {
+    return lineEnd === -1 ? at + line.length : lineEnd
   }
   return null
 }

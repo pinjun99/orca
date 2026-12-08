@@ -11,10 +11,10 @@ import {
 } from '../bots/bot-turn-memory-update'
 import { botNeedsYouInChatNote } from '../bots/bot-unanswered-question-note'
 import { BOT_UNANSWERED_QUESTION_NOTE } from '../bots/bot-unanswered-question-note'
-import { botRulesBlock } from '../bots/bot-preamble'
+import { BOT_ORCA_CLI, botRulesBlock } from '../bots/bot-preamble'
 import { botWorkTurnNote } from '../bots/bot-work-turn-note'
 import type { BotWorkCheck } from '../bots/bot-work-types'
-import { stripLeadingOrcaContextBlocks } from './antigravity-transcript-prompt-digests'
+import { stripLeadingOrcaContextBlocks } from './antigravity-transcript-orca-notes'
 
 const idleNote = () => {
   const note = botIdleItemsNote(
@@ -157,4 +157,78 @@ it('strips only Orca ride-along notes, including ones glued to the next block', 
     `${soul}\n\nPlease deploy`,
     BOT_UNANSWERED_QUESTION_NOTE
   ])
+})
+
+it('keeps a deleted memory name that does not end on the .md boundary', () => {
+  const deleted = botMemoryTopicsUpdateText(
+    new Map([['old.md', { fingerprint: 'fp', text: 'hello' }]]),
+    new Map()
+  )
+  if (!deleted?.endsWith('Deleted: memory/old.md')) {
+    throw new Error('deleted topic fixture')
+  }
+  const glued = `${deleted}Please deploy\n  after approval`
+  expect(stripLeadingOrcaContextBlocks(glued)).toBe(glued)
+  expect(stripLeadingOrcaContextBlocks(`${deleted}\nPlease deploy`)).toBe('Please deploy')
+})
+
+it('keeps a user line that only resembles a work-routing note', () => {
+  const row = {
+    rowId: 'row',
+    generation: 1,
+    botId: 'bot',
+    address: { source: 'chat' as const, externalId: 'chat-1' },
+    taskId: 'task',
+    dispatchId: 'disp-1',
+    host: 'local',
+    current: true,
+    askedInApp: true,
+    createdAt: 1,
+    closedAt: null,
+    closeReason: null
+  }
+  const local = botWorkTurnNote({
+    row,
+    worker: {
+      dispatchId: 'disp-1',
+      taskId: 'task',
+      title: 'Ship the release',
+      agent: 'claude',
+      state: 'working',
+      stopped: false,
+      startFailed: false,
+      host: 'local',
+      hostName: null,
+      worktreeId: null,
+      startedAt: 1,
+      settledAt: null
+    },
+    workspace: { name: 'orca', branch: 'main', head: 'abc', pullRequest: null }
+  })
+  const remote = botWorkTurnNote({
+    row: { ...row, dispatchId: 'disp-2', host: 'env-1' },
+    worker: {
+      dispatchId: 'disp-2',
+      taskId: 'task',
+      title: 'Ship the release',
+      agent: 'claude',
+      state: 'completed',
+      stopped: false,
+      startFailed: false,
+      host: 'env-1',
+      hostName: 'Build Box',
+      worktreeId: 'wt-1',
+      startedAt: 1,
+      settledAt: 2
+    },
+    workspace: null
+  })
+  const near = `[Orca: this conversation's code work belongs to the release script. Send follow-ups on this work to it with \`${BOT_ORCA_CLI} orchestration send --to dispatch:abc\`; a new, unrelated request may start a new worker.]\nPlease deploy`
+  const remoteNear = `[Orca: this conversation's code work belongs to the release script. Its server takes no follow-ups for it, so start a new worker in its workspace: \`${BOT_ORCA_CLI} orchestration worker-start --on host --spec '...'\`.]\nPlease deploy`
+  expect([
+    stripLeadingOrcaContextBlocks(near),
+    stripLeadingOrcaContextBlocks(remoteNear),
+    stripLeadingOrcaContextBlocks(`${local}\nPlease deploy`),
+    stripLeadingOrcaContextBlocks(`${remote}\nPlease deploy`)
+  ]).toEqual([near, remoteNear, 'Please deploy', 'Please deploy'])
 })
