@@ -162,12 +162,11 @@ export function submitOrchestrationMailboxPointer(
         }
         preserveAmbiguousDelivery = true
         const db = deps.getDb()
-        if (db?.markMailboxPointerEnterAttempted(messageIds, reservationTarget)) {
-          expectedPhase = MAILBOX_POINTER_ENTER_ATTEMPTED
-        } else if (db?.areUnreadMessages(input.mailboxHandle, messageIds) !== false) {
-          // Unread mail lost its claim to an earlier Enter or a release; read mail still gets its Enter.
+        if (!db?.markMailboxPointerEnterAttempted(messageIds, reservationTarget)) {
+          // Lost the claim, or check already drained the mail. Enter would only yield "No messages."
           return
         }
+        expectedPhase = MAILBOX_POINTER_ENTER_ATTEMPTED
         const confirmSubmit = deps.armSubmitCheck(
           terminal.handle,
           input.ptyId,

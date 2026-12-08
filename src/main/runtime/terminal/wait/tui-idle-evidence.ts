@@ -14,11 +14,12 @@ import { getTuiAgentRestSignal } from '../../../../shared/agent-status/title/tui
 import { detectExplicitIdleStatusFromTitle } from './terminal-wait-detection'
 import { isOmpIdleStateTitle } from './omp-terminal-readiness'
 import {
-  hasQuietReadyRules,
   idleTitleRequiresQuiet,
   type AgentStateVerdict
 } from '../../agent-state-rules/agent-state-rules-engine'
 import { evaluateHookTurn, type TuiIdleHookTurn } from './tui-idle-hook-lane'
+import { antigravityRestOverBlockedReport } from './antigravity-blocked-rest-verdict'
+import { hasQuietOutput, hasQuietReadyScreen } from './tui-idle-quiet-screen'
 
 /** Rank authoritative hooks, blocked tail, strong/quiet readiness, first-party working, then sustained weak readiness.
  * Name-only idle is also emitted mid-turn (#6011); weak verdicts need a rendered-screen poll, and screen vetoes override every ready tier.
@@ -112,11 +113,6 @@ function hasQuietPaintedOutput(
   return hasQuietOutput(record, quiescenceMs) && commandPainted()
 }
 
-/** Why a missing clock is not quiet: an adopted or restored pane cannot measure it. */
-function hasQuietOutput(record: TuiIdleEvidenceRecord, quiescenceMs: number): boolean {
-  return record.lastOutputAt !== null && Date.now() - record.lastOutputAt >= quiescenceMs
-}
-
 /** Closed lanes require stronger rest evidence; after-paint lanes require agent output beyond shell echo; open unknown panes may settle without an output clock. */
 export type QuietForegroundLane = 'closed' | 'after-paint' | 'open'
 
@@ -183,25 +179,6 @@ const READY_STRONG: TuiIdleVerdict = { kind: 'ready-strong' }
 const READY_WEAK: TuiIdleVerdict = { kind: 'ready-weak' }
 const WORKING: TuiIdleVerdict = { kind: 'working' }
 const PENDING_CLOSED: TuiIdleVerdict = { kind: 'pending', quietForeground: 'closed' }
-
-/** Require quiet plus body evidence when titles do not announce rest (Muse/Codex). Scope reads so quoted screens from unrelated agents cannot settle the wait. */
-export function hasQuietReadyScreen(
-  record: TuiIdleEvidenceRecord,
-  agent: TuiAgent | null | undefined,
-  readBodyEvidence: () => boolean,
-  quiescenceMs: number
-): boolean {
-  if (agent && agent !== 'muse' && !hasQuietReadyRules(agent)) {
-    return false
-  }
-  // Why: same rule as the tier-3 lane — without an output clock there is no
-  // corroboration available, so hold out instead of settling.
-  if (!hasQuietOutput(record, quiescenceMs)) {
-    return false
-  }
-  // Why last: a streaming pane never pays for the screen projection.
-  return readBodyEvidence()
-}
 
 /** The one place the tiers are combined; every settle site branches only on the verdict. */
 export function evaluateTuiIdle(input: TuiIdleEvaluationInput): TuiIdleVerdict {
@@ -287,9 +264,22 @@ function rankTuiIdleEvidence(input: TuiIdleEvaluationInput): TuiIdleVerdict {
     return READY_STRONG
   }
   if (hasFreshWorkingFirstPartyStatus(input.firstPartyStatus)) {
-    // Why blocked/waiting stays pending: the agent says it is waiting on the user, which is
-    // when a dialog is on screen, so the screen read must still run.
-    return input.firstPartyStatus?.state === 'working' ? WORKING : PENDING_CLOSED
+    if (input.firstPartyStatus?.state === 'working') {
+      return WORKING
+    }
+    // A blocked report can outlive the dialog; a quiet idle composer is rest.
+    return (
+      antigravityRestOverBlockedReport(
+        input.agent,
+        input.firstPartyStatus?.state,
+        hasQuietReadyScreen(
+          input.record,
+          input.agent,
+          input.readQuietReadyBodyEvidence,
+          input.quiescenceMs
+        )
+      ) ?? PENDING_CLOSED
+    )
   }
   // OMP titles idle before setup opens; require title age and a readable screen clear of the wizard. Output quiet cannot work because paste-mode keepalives repeat each second.
   if (input.agent === 'omp' && isOmpIdleStateTitle(input.record.lastOscTitle)) {

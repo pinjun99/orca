@@ -32,6 +32,7 @@ import {
 } from '../../orchestration/mailbox/delivery-hold/mailbox-delivery-hold'
 import { tuiAgentDisplayName } from '../../../../shared/agent-launch/catalog/tui-agent-display-names'
 import { receiptMailboxOwnershipHold } from '../../orchestration/mailbox/delivery-hold/receipt-mailbox-ownership'
+import { antigravityStalePermissionDeliveryStatus } from './antigravity-stale-permission-status'
 
 const DIALOG_HOLD_RECHECK_MS = 2000
 type Reserved = DeferredReservedTypesByMailbox
@@ -111,6 +112,14 @@ export abstract class OrcaRuntimeWithResolveExitWaiters extends OrcaRuntimeWithB
       // Delivery below retains its existing recovery for an unreadable target.
     }
     super.deliverPendingMessagesForHandle(handle, reservedTypes)
+  }
+
+  protected override mailboxTerminalDeliveryStatus(pty: RuntimePtyWorktreeRecord) {
+    return antigravityStalePermissionDeliveryStatus(
+      pty,
+      this.getPaneTerminalAgent(pty.ptyId),
+      this.readCurrentTrustedScreen(pty.ptyId)
+    )
   }
 
   protected deliverPendingMessagesForPty(ptyId: string, reservedByMailbox?: Reserved): void {

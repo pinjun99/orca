@@ -240,6 +240,50 @@ describe('Deferred mail Enter composer ownership verification (STA-23136)', () =
     }
   })
 
+  it('does not press Enter when check already drained the mail and the staged pointer is still in the composer', async () => {
+    vi.useFakeTimers()
+    const db = createDatabase('orca-agy-deferred-matched-read-')
+    const { runtime, write } = await createRuntime(db, {
+      launchAgent: 'antigravity',
+      foregroundProcess: 'agy',
+      size: { cols: 120, rows: 40 }
+    })
+    try {
+      await runtime.listTerminals()
+      let seq = 1
+      runtime.onPtyData(PTY_ID, agyComposer(), seq)
+      await runtime.serializeMainTerminalBuffer(PTY_ID)
+      await vi.advanceTimersByTimeAsync(4_000)
+
+      const run = createBoundRun(db, 'Deferred agy Enter after check drained it')
+      const message = insertDirectRunMessage(db, run.id, 'Already checked while queued')
+      runtime.deliverPendingMessagesForHandle(TERMINAL_HANDLE)
+      await vi.advanceTimersByTimeAsync(100)
+
+      const staged = stagedPointerText(write)
+      expect(pointerCount(write)).toBe(1)
+      expect(enterCount(write)).toBe(0)
+
+      runtime.onPtyData(PTY_ID, promptFrame(), ++seq)
+      await vi.advanceTimersByTimeAsync(1_000)
+      expect(enterCount(write)).toBe(0)
+
+      db.markAsRead([message.id], { kind: 'terminal', handle: TERMINAL_HANDLE })
+      runtime.onPtyData(PTY_ID, agyComposer(staged), ++seq)
+      await runtime.serializeMainTerminalBuffer(PTY_ID)
+      await vi.advanceTimersByTimeAsync(6_000)
+
+      expect(pointerCount(write)).toBe(1)
+      expect(enterCount(write)).toBe(0)
+      expect(db.getMessageById(message.id)).toMatchObject({
+        read: 1,
+        delivered_at: null
+      })
+    } finally {
+      db.close()
+    }
+  })
+
   it('submits a deferred agy Enter when the staged pointer wraps across multiple rows on a narrow pane', async () => {
     vi.useFakeTimers()
     const db = createDatabase('orca-agy-deferred-narrow-wrap-')

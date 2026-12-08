@@ -35,10 +35,27 @@ export abstract class OrcaRuntimeWithMailboxTerminalIdentity extends OrcaRuntime
     pty: RuntimePtyWorktreeRecord
   ): OrchestrationMailboxTerminal | null {
     const paneKeys = this.getMailboxPaneKeysForPty(pty)
-    const { ptyId, lastAgentStatus, lastAgentStatusObservedLive } = pty
-    return paneKeys.length > 0
-      ? { ptyId, handle, paneKeys, lastAgentStatus, lastAgentStatusObservedLive }
-      : null
+    if (paneKeys.length === 0) {
+      return null
+    }
+    const { lastAgentStatus, lastAgentStatusObservedLive } = this.mailboxTerminalDeliveryStatus(pty)
+    return {
+      ptyId: pty.ptyId,
+      handle,
+      paneKeys,
+      lastAgentStatus,
+      lastAgentStatusObservedLive
+    }
+  }
+
+  /** Status the mail gate trusts. A subclass may substitute screen evidence for a stale report. */
+  protected mailboxTerminalDeliveryStatus(
+    pty: RuntimePtyWorktreeRecord
+  ): Pick<OrchestrationMailboxTerminal, 'lastAgentStatus' | 'lastAgentStatusObservedLive'> {
+    return {
+      lastAgentStatus: pty.lastAgentStatus,
+      lastAgentStatusObservedLive: pty.lastAgentStatusObservedLive
+    }
   }
 
   /** The handle a terminal is known by: its own, else the one its window pane issued. */

@@ -6,7 +6,7 @@ import {
 import type { RuntimePtyWorktreeRecord } from '../records/runtime-terminal-state-records'
 import type { RuledScreen } from './screen-input-veto'
 import { readTerminalWaitText } from './terminal-wait-tail-state'
-import { hasQuietReadyScreen } from './tui-idle-evidence'
+import { hasQuietReadyScreen } from './tui-idle-quiet-screen'
 import { ptyTuiIdleEvidence, type TuiIdleEvidenceSource } from './tui-idle-evidence-source'
 
 const MAX_DISCOVERY_ATTEMPTS = 3
