@@ -68,6 +68,52 @@ export function botTurnAskerLine(
     : chatLine
 }
 
+const JSON_NAME = '"(?:[^"\\\\]|\\\\.)*"'
+const JSON_NAMES = new RegExp(`^${JSON_NAME}(?:, ${JSON_NAME})*$`)
+
+/** Exclusive end of an asker or teammate note at the start of `text`, or null. */
+export function leadingBotTurnAudienceNoteEnd(text: string): number | null {
+  const end = text.indexOf(']')
+  if (end === -1 || text.slice(0, end).includes('\n')) {
+    return null
+  }
+  const line = text.slice(0, end + 1)
+  const named = (before: string, after: string): boolean => {
+    if (!line.startsWith(before) || !line.endsWith(after)) {
+      return false
+    }
+    return JSON_NAMES.test(line.slice(before.length, line.length - after.length))
+  }
+  const repeated = (before: string, middle: string, after: string): boolean => {
+    if (!line.startsWith(before) || !line.endsWith(after)) {
+      return false
+    }
+    const rest = line.slice(before.length, line.length - after.length)
+    const mid = rest.indexOf(middle)
+    if (mid === -1) {
+      return false
+    }
+    const who = rest.slice(0, mid)
+    return who.length > 0 && who === rest.slice(mid + middle.length) && JSON_NAMES.test(who)
+  }
+  const matched =
+    repeated(
+      '[Orca: this chat is ',
+      "'s, a teammate your owner shared you with. Messages here are from ",
+      ', not your owner.]'
+    ) ||
+    named(
+      '[Orca: this chat is for ',
+      ', teammates your owner shared you with. Messages here are from them, not your owner.]'
+    ) ||
+    named('[Orca: this message is from your owner, in ', "'s chat.]") ||
+    named(
+      '[Orca: this message is from ',
+      ', a teammate your owner shared you with, not your owner.]'
+    )
+  return matched ? end + 1 : null
+}
+
 function quotedNames(people: readonly BotTurnTeammate[]): string {
   return people.map(({ name }) => JSON.stringify(inlineUntrusted(name, NAME_CHARS))).join(', ')
 }

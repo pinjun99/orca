@@ -286,7 +286,10 @@ export async function planAntigravityReconcileBatches(input: {
           }
           if (!kept) {
             insertBatches.push(mutation)
-          } else if (kept.bodyDigest !== step.bodyDigest) {
+          } else if (
+            kept.bodyDigest !== step.bodyDigest &&
+            kept.bodyDigest !== step.legacyBodyDigest
+          ) {
             insertBatches.revise(mutation, { canonicalItemId: key, revision: kept.revision })
           }
           await insertBatches.pause()

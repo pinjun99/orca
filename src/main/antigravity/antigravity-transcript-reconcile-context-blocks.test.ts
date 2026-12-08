@@ -12,11 +12,14 @@ import { BOT_UNANSWERED_QUESTION_NOTE } from '../bots/bot-unanswered-question-no
 import { prependedContextOf } from '../native-chat/agent-session-wire/delivery/structured-agent-session-handover-dispatch'
 import { structuredAgentSessionRideAlong } from '../native-chat/agent-session-wire/structured-agent-session-ride-along'
 import { ANTIGRAVITY_LAUNCH_SPEC } from './antigravity-acp-launch-spec'
+import { legacyItemBody } from '../native-chat/agent-session-journal/history-import/journal-replacement-items'
+import { LEGACY_IMPORT_BLOCK_LIMITS } from '../native-chat/agent-session-journal/history-import/journal-transcript-import-limits'
 import {
   cleanupAntigravityReconcileHarnesses,
   seedCompletedNativeTurn,
   setupAntigravityReconcileHarness,
-  TEST_NOW
+  TEST_NOW,
+  TEST_PROVIDER_SESSION_ID
 } from './antigravity-transcript-reconcile.test-fixture'
 
 afterEach(cleanupAntigravityReconcileHarnesses)
@@ -219,4 +222,67 @@ it('keeps native turns whose Orca context went to agy as separate blocks', async
   const reopened = await harness.openAtRest()
   expect(reopened.journal.cursor()).toEqual(cursor)
   expect(userItemIds(await harness.readItems(reopened.journal))).toEqual(['orca:op-1', 'orca:op-2'])
+})
+
+it('does not rewind a native turn after a long legacy row that still stores the prefixed prompt', async () => {
+  const sessionId = 'session-60491-legacy-bounded-prefix'
+  const harness = await setupAntigravityReconcileHarness(sessionId)
+  const asked = `Please check the deploy\n${'x'.repeat(20_000)}`
+  const raw = `${BOT_UNANSWERED_QUESTION_NOTE}\n\n${asked}`
+  const stored = legacyItemBody(
+    {
+      id: 'step:0',
+      role: 'user',
+      blocks: [{ type: 'text', text: raw }],
+      timestamp: null,
+      source: 'transcript'
+    },
+    LEGACY_IMPORT_BLOCK_LIMITS
+  )
+  const storedText =
+    stored.kind === 'message'
+      ? stored.blocks.flatMap((block) => (block.type === 'text' ? [block.text] : [])).join('\n')
+      : ''
+  const live = await harness.openForWrite()
+  const legacy = await live.appendItem(
+    {
+      provider: 'legacy',
+      agent: 'antigravity',
+      sessionId: TEST_PROVIDER_SESSION_ID,
+      recordId: 'step:0'
+    },
+    stored,
+    { fence: 0, turnScope: AGENT_JOURNAL_THREAD_SCOPE }
+  )
+  const native = await seedCompletedNativeTurn(live, {
+    sessionId,
+    clientMessageId: 'msg-native',
+    prompt: 'Ship the release',
+    reply: 'Shipped.',
+    turnIndex: 2
+  })
+  const cursor = live.cursor()
+  await live.close()
+  await harness.writeTranscript([
+    userLine(0, raw),
+    replyLine(1, 'Noted.'),
+    userLine(2, 'Ship the release'),
+    replyLine(3, 'Shipped.')
+  ])
+
+  const reopened = await harness.openAtRest()
+  const items = await harness.readItems(reopened.journal)
+  const textOf = (itemId: string) => {
+    const item = items.find((entry) => entry.itemId === itemId)
+    if (!item || item.body.kind !== 'message') {
+      return null
+    }
+    return item.body.blocks
+      .flatMap((block) => (block.type === 'text' ? [block.text] : []))
+      .join('\n')
+  }
+  expect(reopened.journal.cursor()).toEqual(cursor)
+  expect(textOf(legacy.itemId)).toBe(storedText)
+  expect(textOf(native.userItem.itemId)).toBe('Ship the release')
+  expect(items.some((item) => item.body.kind === 'status')).toBe(false)
 })

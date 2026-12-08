@@ -2,11 +2,13 @@
 
 import { botTurnFingerprint as fingerprint } from './bot-turn-memory-update'
 
+export const BOT_NO_LINKED_SKILLS_NOTE =
+  '[You have no skills from linked projects now; any earlier list of them no longer applies.]'
+
 const COPY = {
   skills:
     '[The skills from your linked projects, as they are now; this replaces any earlier list.]',
-  noSkills:
-    '[You have no skills from linked projects now; any earlier list of them no longer applies.]'
+  noSkills: BOT_NO_LINKED_SKILLS_NOTE
 }
 
 /** A bot's linked projects now (null: none ever), those its session's launch scanned, and the

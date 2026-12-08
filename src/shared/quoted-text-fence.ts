@@ -13,6 +13,24 @@ export function fenceQuotedText(text: string): string {
   return ['<'.repeat(length), text, '>'.repeat(length)].join('\n')
 }
 
+/** Exclusive end of a `fenceQuotedText` block at `start`, or null when it is not one. */
+export function quotedFenceEnd(text: string, start: number): number | null {
+  if (text.charCodeAt(start) !== 60) {
+    return null
+  }
+  let length = 0
+  while (text.charCodeAt(start + length) === 60) {
+    length += 1
+  }
+  if (length < 3 || text.charCodeAt(start + length) !== 10) {
+    return null
+  }
+  const closer = `\n${'>'.repeat(length)}`
+  const closeAt = text.indexOf(closer, start + length + 1)
+  // The closer is one longer than any run in the body, so the first match is the end.
+  return closeAt === -1 ? null : closeAt + closer.length
+}
+
 /** Someone else's text for an agent: Orca's line naming it, then the text fenced so it can't end early. */
 export function untrustedContent(label: string, text: string): string {
   return [

@@ -159,6 +159,27 @@ export async function readAntigravityTranscriptTurns(input: {
             const body = legacyItemBody(decoded.message, LEGACY_IMPORT_BLOCK_LIMITS)
             const boundedText = extractAntigravityMessageText(body).text
             const serializedBody = JSON.stringify(body)
+            const shownText = decoded.message.blocks
+              .flatMap((block) => (block.type === 'text' ? [block.text] : []))
+              .join('\n')
+            // A legacy import stored the bounded raw prompt, note included. Stripping changes that
+            // head once the prompt passes the import limit, so the old bytes stay a match.
+            const legacyBody =
+              rawUser !== undefined && rawUser !== shownText
+                ? legacyItemBody(
+                    { ...decoded.message, blocks: [{ type: 'text', text: rawUser }] },
+                    LEGACY_IMPORT_BLOCK_LIMITS
+                  )
+                : undefined
+            const legacySerialized = legacyBody ? JSON.stringify(legacyBody) : undefined
+            const legacyBoundedText =
+              legacyBody && legacySerialized !== serializedBody
+                ? extractAntigravityMessageText(legacyBody).text
+                : undefined
+            const legacyBodyDigest =
+              legacySerialized !== undefined && legacySerialized !== serializedBody
+                ? digestAntigravityText(legacySerialized)
+                : undefined
             const altFullText =
               decoded.message.role === 'user'
                 ? extractFirstCloserAntigravityUserRequest(parsedRecord.content)
@@ -170,6 +191,8 @@ export async function readAntigravityTranscriptTurns(input: {
               bodyDigest: digestAntigravityText(serializedBody),
               fullText,
               boundedText,
+              ...(legacyBoundedText !== undefined ? { legacyBoundedText } : {}),
+              ...(legacyBodyDigest !== undefined ? { legacyBodyDigest } : {}),
               ...(altFullText !== undefined ? { altFullText } : {}),
               ...(decoded.message.timestamp != null
                 ? { observedAt: decoded.message.timestamp }

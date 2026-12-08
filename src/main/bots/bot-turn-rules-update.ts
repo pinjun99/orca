@@ -4,7 +4,7 @@
 
 import type { StructuredAgentSessionTurnContextPlan } from '../native-chat/agent-session-wire/structured-agent-session-turn-context'
 import { botTurnFingerprint as fingerprint } from './bot-turn-memory-update'
-import { botNameLine } from './bot-preamble'
+import { BOT_RULES_CLOSING_LINE, botNameLine } from './bot-preamble'
 
 // Bumped when stored keys stop vouching for contexts; v2: resumed Claude kept its first prompt.
 const KEY_VERSION = 'v2'
@@ -17,8 +17,37 @@ const rulesText = ({ block, name }: { block: string; name: string }): string =>
 export const botRulesKey = (rules: { block: string; name: string }): string =>
   fingerprint(`${KEY_VERSION}\n${rulesText(rules)}`)
 
-const COPY =
+export const BOT_RULES_UPDATE_COPY =
   '[Orca rules update: your name and the Tools and Rules below replace the earlier ones in your instructions; nothing else changes.]'
+
+const COPY = BOT_RULES_UPDATE_COPY
+
+/** Exclusive end of a rules update (copy, name line, then the Tools and Rules block). */
+export function leadingBotRulesUpdateEnd(text: string): number | null {
+  const head = `${BOT_RULES_UPDATE_COPY}\n\n`
+  if (!text.startsWith(head)) {
+    return null
+  }
+  const newline = text.indexOf('\n', head.length)
+  const line = text.slice(head.length, newline === -1 ? undefined : newline)
+  const marker = '. If SOUL.md names you differently, use '
+  const markerAt = line.indexOf(marker)
+  if (!line.startsWith('Your name is ') || markerAt < 'Your name is '.length) {
+    return null
+  }
+  const name = line.slice('Your name is '.length, markerAt)
+  if (
+    line !== botNameLine(name) ||
+    !text.startsWith('\n\n## Tools\n\n', head.length + line.length)
+  ) {
+    return null
+  }
+  const closeAt = text.indexOf(`\n${BOT_RULES_CLOSING_LINE}`, head.length + line.length)
+  if (closeAt === -1) {
+    return null
+  }
+  return closeAt + 1 + BOT_RULES_CLOSING_LINE.length
+}
 
 /** What a launch knows of the block. */
 export type BotLaunchedRules = {
