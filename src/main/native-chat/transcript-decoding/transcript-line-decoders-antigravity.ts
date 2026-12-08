@@ -3,6 +3,7 @@ import { extractAntigravityUserRequest } from '../../../shared/agent-hook-listen
 import { extractString } from '../../../shared/text/trimmed-string'
 import { parseJsonObject } from '../../ai-vault/parsing/session-json-object'
 import { timestampMs } from '../../ai-vault/parsing/session-record-time'
+import { stripLeadingOrcaContextBlocks } from '../../antigravity/antigravity-transcript-prompt-digests'
 
 /** One agy transcript step as chat history: the person's request or the model's reply text.
  *  Tool steps, system notices and checkpoints stay in agy's own conversation, which the chat
@@ -29,7 +30,8 @@ export function decodeAntigravityTranscriptLine(
     (source === 'USER_EXPLICIT' || source === 'USER') &&
     (type === 'USER_INPUT' || type === 'REQUEST')
   ) {
-    const text = extractAntigravityUserRequest(content)
+    const extracted = extractAntigravityUserRequest(content)
+    const text = extracted === undefined ? undefined : stripLeadingOrcaContextBlocks(extracted)
     return text
       ? {
           recordId,

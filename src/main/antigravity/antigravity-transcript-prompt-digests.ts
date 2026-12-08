@@ -11,6 +11,28 @@ export function normalizeAntigravityText(text: string): string {
   return text.replace(/\r\n?/g, '\n').trim()
 }
 
+/**
+ * Drops leading `[Orca: ...]` ride-along paragraphs. agy stores the prompt it was given, so a
+ * backfilled user step would otherwise show that note in the chat bubble. A paragraph is kept when
+ * removing it would leave nothing, or when it does not close with `]`.
+ */
+export function stripLeadingOrcaContextBlocks(text: string): string {
+  let rest = normalizeAntigravityText(text)
+  const normalized = rest
+  while (rest.startsWith('[Orca:')) {
+    const breakAt = rest.indexOf('\n\n')
+    if (breakAt === -1 || !rest.slice(0, breakAt).trimEnd().endsWith(']')) {
+      break
+    }
+    const next = rest.slice(breakAt + 2).trim()
+    if (next.length === 0) {
+      break
+    }
+    rest = next
+  }
+  return rest === normalized ? text : rest
+}
+
 export function digestAntigravityText(text: string): string {
   return createHash('sha256').update(text, 'utf8').digest('hex')
 }

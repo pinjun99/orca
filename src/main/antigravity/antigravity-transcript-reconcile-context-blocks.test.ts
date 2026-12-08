@@ -8,6 +8,7 @@ import {
 import type { AgentMessageSource } from '../../shared/agent-session/journal/agent-session-message-source'
 import { acpDispatchPrompt } from '../acp/turns/acp-prompt-content'
 import { botIdleItemsNote } from '../bots/bot-active-work'
+import { BOT_UNANSWERED_QUESTION_NOTE } from '../bots/bot-unanswered-question-note'
 import { prependedContextOf } from '../native-chat/agent-session-wire/delivery/structured-agent-session-handover-dispatch'
 import { structuredAgentSessionRideAlong } from '../native-chat/agent-session-wire/structured-agent-session-ride-along'
 import { ANTIGRAVITY_LAUNCH_SPEC } from './antigravity-acp-launch-spec'
@@ -167,6 +168,45 @@ const userItemIds = (items: Awaited<ReturnType<Harness['readItems']>>) =>
   items.flatMap((item) =>
     item.body.kind === 'message' && item.body.role === 'user' ? [item.itemId] : []
   )
+
+it('backfills a transcript user step without its prepended Orca note', async () => {
+  const sessionId = 'session-60491-orca-note'
+  const harness = await setupAntigravityReconcileHarness(sessionId)
+  const asked = 'Please check the deploy'
+  const live = await harness.openForWrite()
+  await seedCompletedNativeTurn(live, {
+    sessionId,
+    clientMessageId: 'msg-1',
+    prompt: 'Hello',
+    reply: 'Hi there.',
+    turnIndex: 1
+  })
+  await live.close()
+  await harness.writeTranscript([
+    userLine(0, `${BOT_UNANSWERED_QUESTION_NOTE}\n\nHello`),
+    replyLine(1, 'Hi there.'),
+    userLine(2, `${BOT_UNANSWERED_QUESTION_NOTE}\n\n${asked}`),
+    replyLine(3, 'Deploy is green.')
+  ])
+
+  const reopened = await harness.openAtRest()
+  const users = (await harness.readItems(reopened.journal)).flatMap((item) => {
+    if (item.body.kind !== 'message' || item.body.role !== 'user') {
+      return []
+    }
+    const text = item.body.blocks
+      .flatMap((block) => (block.type === 'text' ? [block.text] : []))
+      .join('\n')
+    return [{ itemId: item.itemId, text }]
+  })
+  expect(users).toEqual([
+    { itemId: 'orca:msg-1', text: 'Hello' },
+    {
+      itemId: 'legacy:antigravity:agy-conv-57551:step%3A2',
+      text: asked
+    }
+  ])
+})
 
 it('keeps native turns whose Orca context went to agy as separate blocks', async () => {
   const sessionId = 'session-59497-context-blocks'

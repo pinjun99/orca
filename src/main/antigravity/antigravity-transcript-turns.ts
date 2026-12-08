@@ -1,6 +1,7 @@
 // Streams agy's transcript files into digest-backed turns with post-read stability validation.
 
 import { createReadStream } from 'node:fs'
+import { extractAntigravityUserRequest } from '../../shared/agent-hook-listener/transcript-lines'
 import { extractString } from '../../shared/text/trimmed-string'
 import { parseJsonObject } from '../ai-vault/parsing/session-json-object'
 import { legacyItemBody } from '../native-chat/agent-session-journal/history-import/journal-replacement-items'
@@ -143,10 +144,17 @@ export async function readAntigravityTranscriptTurns(input: {
             decoded &&
             (decoded.message.role === 'user' || decoded.message.role === 'assistant')
           ) {
+            // Match on the prompt agy recorded. The decoded user text drops a leading [Orca:] note
+            // so the bubble does not show it, and that must not hide the prefix from matching.
+            const rawUser =
+              decoded.message.role === 'user' && typeof parsedRecord.content === 'string'
+                ? extractAntigravityUserRequest(parsedRecord.content)
+                : undefined
             const fullText = normalizeAntigravityText(
-              decoded.message.blocks
-                .flatMap((block) => (block.type === 'text' ? [block.text] : []))
-                .join('\n')
+              rawUser ??
+                decoded.message.blocks
+                  .flatMap((block) => (block.type === 'text' ? [block.text] : []))
+                  .join('\n')
             )
             const body = legacyItemBody(decoded.message, LEGACY_IMPORT_BLOCK_LIMITS)
             const boundedText = extractAntigravityMessageText(body).text
