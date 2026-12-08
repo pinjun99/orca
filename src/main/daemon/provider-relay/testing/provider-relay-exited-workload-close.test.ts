@@ -19,6 +19,13 @@ const WATCHER: ProviderProcessRow = {
   startedAt: 'clock-tick:101',
   startResolution: 'clock-tick'
 }
+const DETACHED: ProviderProcessRow = {
+  pid: 2_147_000_201,
+  ppid: LEADER.pid,
+  pgid: LEADER.pid,
+  startedAt: 'clock-tick:200',
+  startResolution: 'clock-tick'
+}
 const IDENTITY = { leader: LEADER, watcher: WATCHER, pgid: LEADER.pid }
 
 const TREE: ProviderProcessTree = {
@@ -28,11 +35,11 @@ const TREE: ProviderProcessTree = {
   treeUnobservable: false
 }
 
-type Phase = 'unverifiable' | 'live' | 'uncleaned' | 'gone'
+type Phase = 'unobserved' | 'live' | 'detached' | 'gone'
 
 describe('an exited relay whose tree close stayed unproven', () => {
-  it('finishes a later close only after identity, group, and ownership marker are all gone', async () => {
-    let phase: Phase = 'unverifiable'
+  it('finishes a later close only after the descendant census is gone', async () => {
+    let phase: Phase = 'unobserved'
     let treeLive = false
     // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: close() reads only child.proveOwnedWorkloadGone, child.groupVerdict, and close().
     const managed = {
@@ -40,18 +47,29 @@ describe('an exited relay whose tree close stayed unproven', () => {
         groupVerdict: 'unverifiable',
         proveOwnedWorkloadGone: () =>
           proveProviderOwnedWorkloadGone(
-            { identity: IDENTITY, descendantsCleaned: phase !== 'uncleaned' },
+            {
+              identity: IDENTITY,
+              descendants:
+                phase === 'unobserved'
+                  ? { observed: false }
+                  : {
+                      observed: true,
+                      descendants: phase === 'detached' ? [DETACHED] : []
+                    }
+            },
             {
               readProcessRow: async (pid) => {
-                if (phase === 'unverifiable') {
+                if (phase === 'unobserved') {
                   return 'unverifiable'
                 }
-                if (phase === 'gone' || phase === 'uncleaned') {
-                  return null
+                if (phase === 'live') {
+                  return pid === LEADER.pid ? LEADER : WATCHER
                 }
-                return pid === LEADER.pid ? LEADER : WATCHER
+                if (phase === 'detached' && pid === DETACHED.pid) {
+                  return { ...DETACHED, ppid: 1, pgid: DETACHED.pid }
+                }
+                return null
               },
-              // Group and pid absence would allow a close; only the phase's own failed check may refuse.
               groupAbsent: () => true,
               pidAbsent: () => true
             }
@@ -70,7 +88,7 @@ describe('an exited relay whose tree close stayed unproven', () => {
     expect(state.treeCloseUnproven).toBe(true)
     expect(state.canRemove(false, stillLive)).toBe(false)
 
-    phase = 'uncleaned'
+    phase = 'detached'
     const unclean = await state.close(false, managed, TREE)
     expect(state.treeCloseUnproven).toBe(true)
     expect(state.canRemove(false, unclean)).toBe(false)

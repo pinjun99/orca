@@ -16,18 +16,33 @@ import { sameProviderProcess, type ProviderGroupIdentity } from './provider-grou
 import {
   PROCESS_ROW_TIMEOUT_MS,
   readPosixProcessRow,
+  type ProviderProcessRow,
   type ProviderProcessRowReader,
   type ProcessRowRead
 } from './provider-process-row-read'
-import type { publishProviderOwnership } from './provider-ownership-journal'
+import { providerOwnershipDirectory, publishProviderOwnership } from './provider-ownership-journal'
 import { withTimeout } from '../../shared/concurrency/promise-timeout-fallback'
 import { PROVIDER_OUTPUT_DRAIN_TIMEOUT_MS } from './provider-process-supervisor'
+import type { ProviderControlCompletion } from './provider-control-completion'
+import {
+  enumerateSubreaperDescendants,
+  readLaunchReaperRow,
+  sameOwnedProcess,
+  type SubreaperCensusDeps
+} from './provider-owned-descendant-census'
+import type { OwnedDescendantCensus } from './provider-owned-workload-proof'
 
 export class ProviderFaultOwnership {
   task?: Promise<DescendantTreeVerdict | undefined>
   private pending = false
   private normalOutcome?: Promise<boolean>
   private readonly deferred = new Map<'stdin' | 'term' | 'reap' | 'owner-loss', () => void>()
+  private launchReaper?: ProviderProcessRow
+  private launchGate?: Promise<void>
+  private readonly capturedDescendants: ProviderProcessRow[] = []
+  private descendantWalkComplete = false
+  private watcherProvedEmpty = false
+  private descendantSurveys: Promise<void> = Promise.resolve()
 
   stopAfterCapture(
     ownership: Promise<Awaited<ReturnType<typeof publishProviderOwnership>>> | undefined,
@@ -55,7 +70,10 @@ export class ProviderFaultOwnership {
     this.stop('owner-loss', stop)
   }
 
-  /** Only an attempted capture can fail; normal exit never claims detached tools. */
+  /**
+   * Journal removal only. A missing capture is not proof detached tools exited; the retry proof
+   * rechecks {@link ownedDescendantCensus} instead of this cached verdict.
+   */
   async descendantsCleaned(): Promise<boolean> {
     const verdict = await this.task
     return (
@@ -78,6 +96,107 @@ export class ProviderFaultOwnership {
   stop(kind: 'stdin' | 'owner-loss', stop: () => void): void {
     if (!this.deferStop(kind, stop)) {
       stop()
+    }
+  }
+
+  beginLaunch(
+    bootId: string,
+    leaderPid: number,
+    watcherPid: number,
+    reaperPid: number
+  ): Promise<Awaited<ReturnType<typeof publishProviderOwnership>>> {
+    const pending = publishProviderOwnership(
+      providerOwnershipDirectory(),
+      bootId,
+      leaderPid,
+      watcherPid,
+      reaperPid
+    ).then(async (registered) => {
+      this.launchReaper = await readLaunchReaperRow(reaperPid)
+      return registered
+    })
+    this.launchGate = pending.then(
+      () => undefined,
+      () => undefined
+    )
+    return pending
+  }
+
+  /** Lists adopted tools before reap. A missing fault capture must not skip this. */
+  observeOwnedWorkload(
+    completion: ProviderControlCompletion | undefined,
+    watcher: ProviderProcessRow | undefined
+  ): void {
+    this.noteOwnedWorkloadWatcher(completion)
+    void this.surveyOwnedDescendants(this.launchReaper, watcher)
+  }
+
+  refreshOwnedDescendants(
+    watcher: ProviderProcessRow | undefined,
+    reaperLive: boolean
+  ): Promise<void> {
+    return reaperLive ? this.surveyOwnedDescendants(this.launchReaper, watcher) : Promise.resolve()
+  }
+
+  /**
+   * Linux and macOS `group-absent` is the watcher's own descendant sweep. Other platforms emit
+   * that frame without one, and `group-unverifiable` is never reused as a later answer.
+   */
+  noteOwnedWorkloadWatcher(
+    completion: ProviderControlCompletion | undefined,
+    platform: NodeJS.Platform = process.platform
+  ): void {
+    if (completion !== 'group-absent') {
+      return
+    }
+    if (platform === 'linux' || platform === 'darwin') {
+      this.watcherProvedEmpty = true
+    }
+  }
+
+  /** Fresh subreaper listing. A failed or partial walk keeps any identities it did capture. */
+  surveyOwnedDescendants(
+    reaper: ProviderProcessRow | undefined,
+    watcher: ProviderProcessRow | undefined,
+    deps?: SubreaperCensusDeps
+  ): Promise<void> {
+    const run = (): Promise<void> => this.surveyOnce(reaper, watcher, deps).catch(() => {})
+    this.descendantSurveys = this.descendantSurveys.then(run, run)
+    return this.descendantSurveys
+  }
+
+  async ownedDescendantCensus(): Promise<OwnedDescendantCensus> {
+    await this.descendantSurveys
+    // After the subreaper exits, an unlistable tool cannot be told from any other process.
+    if (!this.watcherProvedEmpty && !this.descendantWalkComplete) {
+      return { observed: false }
+    }
+    return { observed: true, descendants: [...this.capturedDescendants] }
+  }
+
+  private async surveyOnce(
+    reaper: ProviderProcessRow | undefined,
+    watcher: ProviderProcessRow | undefined,
+    deps?: SubreaperCensusDeps
+  ): Promise<void> {
+    if (!reaper && this.launchGate) {
+      await this.launchGate
+    }
+    const anchor = reaper ?? this.launchReaper
+    if (!anchor) {
+      return
+    }
+    const walk = await enumerateSubreaperDescendants(anchor, watcher, deps)
+    if (!walk) {
+      return
+    }
+    for (const row of walk.descendants) {
+      if (!this.capturedDescendants.some((existing) => sameOwnedProcess(existing, row))) {
+        this.capturedDescendants.push(row)
+      }
+    }
+    if (walk.complete) {
+      this.descendantWalkComplete = true
     }
   }
 }

@@ -21,7 +21,7 @@ export class ProviderRelayCloseState {
   private treeUnproven = false
   /**
    * The owned workload was proven gone: the group the owner led (on Windows, the job that held
-   * its tree), or a later close's fresh identity, group, and ownership-marker check.
+   * its tree), or a later close whose descendant census found that workload gone.
    */
   private groupClosed = false
   /** The last close found the tree unobservable: no retry here can prove more. */

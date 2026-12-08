@@ -4,7 +4,7 @@ import { withTimeout } from '../../shared/concurrency/promise-timeout-fallback'
 import type { ProviderChild, ProviderOwnerProcess } from './provider-child'
 import { ignoreProviderTransportError, notifyProviderChild } from './provider-child'
 import type { ProviderSpawnSpec } from './provider-process-supervisor'
-import { publishProviderOwnership, providerOwnershipDirectory } from './provider-ownership-journal'
+import type { publishProviderOwnership } from './provider-ownership-journal'
 import { readBootstrapStatus, withProviderBootstrapDeadline } from './provider-bootstrap-status'
 import { observeProviderLeaderOutcome, type ProviderLeaderOutcome } from './provider-leader-outcome'
 import {
@@ -83,7 +83,9 @@ export class DirectProviderChild extends EventEmitter implements ProviderChild {
     const gateError = (): boolean => this.cancelLaunch()
     this.gate?.on('error', gateError)
     const onError = (error: Error): void => {
-      this.failure ??= this.reportFailure(error)
+      this.failure ??= reportProviderLaunchFailure(error, this.spec, (failure) =>
+        notifyProviderChild(this, 'error', failure)
+      )
       this.cancelLaunch()
     }
     raw.once('error', onError)
@@ -111,7 +113,9 @@ export class DirectProviderChild extends EventEmitter implements ProviderChild {
     const bootstrap = status instanceof Readable ? readBootstrapStatus(status) : null
     this.ready = withProviderBootstrapDeadline(() => this.start(bootstrap)).catch(async (error) => {
       this.cancelLaunch()
-      this.failure ??= this.reportFailure(error)
+      this.failure ??= reportProviderLaunchFailure(error, this.spec, (failure) =>
+        notifyProviderChild(this, 'error', failure)
+      )
       throw await this.failure
     })
     void this.ready.catch(() => {})
@@ -124,7 +128,7 @@ export class DirectProviderChild extends EventEmitter implements ProviderChild {
     )
   }
 
-  get outcomeLost(): boolean {
+  get outcomeLost() {
     return this.outcome === null && this.pid !== undefined && !this.failure
   }
 
@@ -148,8 +152,7 @@ export class DirectProviderChild extends EventEmitter implements ProviderChild {
     if (this.canceled || this.outcome !== undefined) {
       throw new Error('Provider launch canceled before registration')
     }
-    this.publication = publishProviderOwnership(
-      providerOwnershipDirectory(),
+    this.publication = this.faultOwnership.beginLaunch(
       this.bootId,
       leaderPid,
       watcherPid,
@@ -222,6 +225,7 @@ export class DirectProviderChild extends EventEmitter implements ProviderChild {
   }
 
   private transportEnded(completion?: ProviderControlCompletion): void {
+    this.faultOwnership.observeOwnedWorkload(completion, this.ownership?.identity.watcher)
     if (this.settled || !this.released || this.outcome != null) {
       this.forceReap(completion)
       return
@@ -278,11 +282,6 @@ export class DirectProviderChild extends EventEmitter implements ProviderChild {
     )
     this.reapRequested.resolve()
     return delivered
-  }
-
-  private reportFailure(error: unknown): Promise<Error> {
-    const notify = (failure: Error): void => notifyProviderChild(this, 'error', failure)
-    return reportProviderLaunchFailure(error, this.spec, notify)
   }
 
   private async settle(): Promise<void> {

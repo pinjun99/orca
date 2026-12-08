@@ -1,3 +1,4 @@
+import { sameOwnedProcess } from './provider-owned-descendant-census'
 import {
   providerGroupAbsent,
   sameProviderProcess,
@@ -19,18 +20,27 @@ export type OwnedWorkloadProofDeps = {
   pidAbsent?: (pid: number) => boolean
 }
 
-/** True only when leader, watcher, and both groups are gone and detached descendants were cleaned. */
+/**
+ * `observed: false` means this close has no subreaper walk and no watcher absence proof.
+ * An empty observed list is a census that found nobody, not a census that never ran.
+ */
+export type OwnedDescendantCensus =
+  | { readonly observed: false }
+  | { readonly observed: true; readonly descendants: readonly ProviderProcessRow[] }
+
+/** True only when a descendant census, the leader, the watcher, and both groups are all gone. */
 export async function proveProviderOwnedWorkloadGone(
   input: {
     identity: ProviderGroupIdentity | undefined
-    descendantsCleaned: boolean
+    descendants: OwnedDescendantCensus
   },
   deps: OwnedWorkloadProofDeps = {}
 ): Promise<boolean> {
   const identity = input.identity
+  // A third group or a setsid tool is invisible to the leader and watcher groups.
   if (
     !identity ||
-    !input.descendantsCleaned ||
+    !input.descendants.observed ||
     identity.leader.pid !== identity.pgid ||
     identity.leader.pgid !== identity.pgid ||
     identity.watcher.pgid !== identity.watcher.pid
@@ -44,6 +54,11 @@ export async function proveProviderOwnedWorkloadGone(
   const watcherGone = await originalProcessGone(identity.watcher, read, pidAbsent)
   if (leaderGone !== true || watcherGone !== true) {
     return false
+  }
+  for (const descendant of input.descendants.descendants) {
+    if ((await descendantLifetimeGone(descendant, read, pidAbsent)) !== true) {
+      return false
+    }
   }
   return groupAbsent(identity.pgid) && groupAbsent(identity.watcher.pgid)
 }
@@ -63,4 +78,20 @@ async function originalProcessGone(
     return pidAbsent(expected.pid) || null
   }
   return !sameProviderProcess(expected, row)
+}
+
+/** Same process still alive. pgid is ignored: setpgid and setsid do not make it a different process. */
+async function descendantLifetimeGone(
+  expected: ProviderProcessRow,
+  read: ProviderProcessRowReader,
+  pidAbsent: (pid: number) => boolean
+): Promise<boolean | null> {
+  const row: ProcessRowRead = await read(expected.pid, expected.startResolution)
+  if (row === 'unverifiable') {
+    return null
+  }
+  if (row === null) {
+    return pidAbsent(expected.pid) || null
+  }
+  return !sameOwnedProcess(expected, row)
 }
