@@ -37,12 +37,39 @@ function armAiVaultServiceRequestDeadline(
   call.timer.unref?.()
 }
 
+/** Sibling deadlines wait out an in-flight scan, then get a fresh window once it settles. */
+export function syncAiVaultServiceDeadlinesDuringScan(
+  active: Iterable<AiVaultServicePendingCall>,
+  onTimeout: (error: Error) => void
+): void {
+  const calls = [...active]
+  const scanInFlight = calls.some(
+    (call) => call.sent && !call.cancelled && call.request.operation === 'scan'
+  )
+  for (const call of calls) {
+    if (!call.sent || call.cancelled || call.request.operation === 'scan') {
+      continue
+    }
+    if (scanInFlight) {
+      if (call.timer) {
+        clearTimeout(call.timer)
+        call.timer = null
+      }
+      continue
+    }
+    if (!call.timer) {
+      armAiVaultServiceRequestDeadline(call, onTimeout)
+    }
+  }
+}
+
 /** Startup time does not count toward request deadlines. */
 export function sendAiVaultServiceCall(
   child: { send(request: AiVaultServiceRequest): unknown },
   call: AiVaultServicePendingCall,
   isActive: () => boolean,
-  onTimeout: (error: Error) => void
+  onTimeout: (error: Error) => void,
+  active?: Iterable<AiVaultServicePendingCall>
 ): void {
   if (call.cancelled || !isActive()) {
     return
@@ -51,6 +78,9 @@ export function sendAiVaultServiceCall(
   scanSessionPages.delete(call)
   call.sent = true
   child.send(call.request)
+  if (active) {
+    syncAiVaultServiceDeadlinesDuringScan(active, onTimeout)
+  }
 }
 
 export function noteAiVaultServiceScanProgress(

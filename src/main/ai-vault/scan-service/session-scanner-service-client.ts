@@ -251,6 +251,7 @@ export class AiVaultScannerServiceClient {
         this.active.delete(lane)
         this.pump()
       },
+      onDeadline: this.onDeadline,
       onFault: (error) => this.onFault(error)
     })
   }

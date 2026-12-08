@@ -26,6 +26,7 @@ import {
 import {
   answerAiVaultServiceCall,
   sendAiVaultServiceCall,
+  syncAiVaultServiceDeadlinesDuringScan,
   type AiVaultServiceScanListener
 } from './session-scanner-service-request-deadline'
 import { answerAiVaultServiceSessionSearchRoots } from './session-scanner-service-root-answer'
@@ -156,6 +157,7 @@ export function routeAiVaultServiceChildMessage(
     onSearchState: (idle: boolean, status: AiVaultSearchStatus, epoch: number) => void
     onInvalidated: (generation: number) => void
     onCallSettled: (lane: AiVaultServicePendingCall['lane']) => void
+    onDeadline: (error: Error) => void
     onFault: (error: Error) => void
   }
 ): void {
@@ -187,6 +189,8 @@ export function routeAiVaultServiceChildMessage(
   const call = [...state.active.values()].find((entry) => entry.request.id === message.id)
   if (call && answerAiVaultServiceCall(call, message)) {
     state.onCallSettled(call.lane)
+    // Pump may admit the next scan before its send; deadlines re-sync again on that send.
+    syncAiVaultServiceDeadlinesDuringScan(state.active.values(), state.onDeadline)
   }
 }
 
@@ -255,7 +259,8 @@ export function pumpAiVaultServiceLanes(state: {
           child,
           call,
           () => state.active.get(call.lane) === call,
-          state.onDeadline
+          state.onDeadline,
+          state.active.values()
         ),
       (error: Error) => {
         if (state.active.get(lane) !== call) {
