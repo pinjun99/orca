@@ -98,8 +98,12 @@ function topicEntryEnd(text: string, at: number): number | null {
     }
     return suffixAt + TOPIC_READ_IT.length
   }
-  // The `.md` name ends at a newline or the end of the text. Glued words stay.
+  // The name ends at the first `.md`. A later `.md` on the same line is glued text.
   if (DELETED_TOPIC.test(line)) {
+    const name = line.slice('Deleted: memory/'.length)
+    if (name.indexOf('.md') !== name.length - '.md'.length) {
+      return null
+    }
     return lineEnd === -1 ? at + line.length : lineEnd
   }
   return null

@@ -27,7 +27,16 @@ const WORKER_STATES = ['idle', ...Object.values(STATE_WORDS)].toSorted(
 )
 
 function cleanedWorkText(text: string): boolean {
-  return cleanBotWorkText(text) === text
+  const cleaned = cleanBotWorkText(text)
+  if (cleaned === text) {
+    return true
+  }
+  // trim() runs before the 120-cut, so the cut can leave the space it landed on.
+  if (cleaned !== text.trimEnd() || text.trimStart() !== text || text.length > 120) {
+    return false
+  }
+  const trailing = text.slice(cleaned.length)
+  return trailing === ' ' && (text.length === 120 || text.length === 119)
 }
 
 const REMOTE_STATES = new Set(['finished', 'finished with a failure', 'no longer running'])
@@ -126,7 +135,8 @@ function producerRemoteCommand(command: string): boolean {
       worktree = args.slice(at + marker.length)
     }
   }
-  if (worktree !== null && (worktree.length === 0 || /[\s`]/.test(worktree))) {
+  // Verbatim between ` --worktree id:` and ` --spec '...'`; a path may contain spaces.
+  if (worktree !== null && worktree.length === 0) {
     return false
   }
   const host = hostArg.startsWith('"') ? unquoteHost(hostArg) : hostArg

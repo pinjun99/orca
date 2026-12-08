@@ -172,6 +172,35 @@ it('keeps a deleted memory name that does not end on the .md boundary', () => {
   expect(stripLeadingOrcaContextBlocks(`${deleted}\nPlease deploy`)).toBe('Please deploy')
 })
 
+it('keeps a deleted topic line when an earlier .md could end the name', () => {
+  const deleted = botMemoryTopicsUpdateText(
+    new Map([['old.md', { fingerprint: 'fp', text: 'hello' }]]),
+    new Map()
+  )
+  const dotted = botMemoryTopicsUpdateText(
+    new Map([['my.notes.md', { fingerprint: 'fp', text: 'hello' }]]),
+    new Map()
+  )
+  const doubled = botMemoryTopicsUpdateText(
+    new Map([['foo.md.md', { fingerprint: 'fp', text: 'hello' }]]),
+    new Map()
+  )
+  if (
+    !deleted?.endsWith('Deleted: memory/old.md') ||
+    !dotted?.endsWith('Deleted: memory/my.notes.md') ||
+    !doubled?.endsWith('Deleted: memory/foo.md.md')
+  ) {
+    throw new Error('deleted topic fixture')
+  }
+  const asked = 'Please update README.md\nKeep the examples'
+  const glued = `${deleted}${asked}`
+  const doubledLine = `${doubled}\nPlease deploy`
+  expect(stripLeadingOrcaContextBlocks(glued)).toBe(glued)
+  expect(stripLeadingOrcaContextBlocks(`${deleted}\n${asked}`)).toBe(asked)
+  expect(stripLeadingOrcaContextBlocks(`${dotted}\nPlease deploy`)).toBe('Please deploy')
+  expect(stripLeadingOrcaContextBlocks(doubledLine)).toBe(doubledLine)
+})
+
 it('keeps a user line that only resembles a work-routing note', () => {
   const row = {
     rowId: 'row',
@@ -231,4 +260,86 @@ it('keeps a user line that only resembles a work-routing note', () => {
     stripLeadingOrcaContextBlocks(`${local}\nPlease deploy`),
     stripLeadingOrcaContextBlocks(`${remote}\nPlease deploy`)
   ]).toEqual([near, remoteNear, 'Please deploy', 'Please deploy'])
+})
+
+it('strips a remote work note whose worktree id contains spaces', () => {
+  const row = {
+    rowId: 'row',
+    generation: 1,
+    botId: 'bot',
+    address: { source: 'chat' as const, externalId: 'chat-1' },
+    taskId: 'task',
+    dispatchId: 'disp-2',
+    host: 'env-1',
+    current: true,
+    askedInApp: true,
+    createdAt: 1,
+    closedAt: null,
+    closeReason: null
+  }
+  const worker = {
+    dispatchId: 'disp-2',
+    taskId: 'task',
+    title: 'Ship the release',
+    agent: 'claude',
+    state: 'completed' as const,
+    stopped: false,
+    startFailed: false,
+    host: 'env-1',
+    hostName: 'Build Box',
+    worktreeId: 'repo::/home/me/My Project',
+    startedAt: 1,
+    settledAt: 2
+  }
+  const quotedHost = botWorkTurnNote({ row, worker, workspace: null })
+  const plainHost = botWorkTurnNote({
+    row,
+    worker: { ...worker, hostName: null },
+    workspace: null
+  })
+  expect(quotedHost).toContain("--worktree id:repo::/home/me/My Project --spec '...'")
+  expect(plainHost).toContain("--worktree id:repo::/home/me/My Project --spec '...'")
+  expect([
+    stripLeadingOrcaContextBlocks(`${quotedHost}\nPlease deploy`),
+    stripLeadingOrcaContextBlocks(`${plainHost}\nPlease deploy`)
+  ]).toEqual(['Please deploy', 'Please deploy'])
+})
+
+it('strips a work note whose truncated title keeps a trailing space', () => {
+  const title = `${'A'.repeat(119)} extra`
+  const note = botWorkTurnNote({
+    row: {
+      rowId: 'row',
+      generation: 1,
+      botId: 'bot',
+      address: { source: 'chat', externalId: 'chat-1' },
+      taskId: 'task',
+      dispatchId: 'disp-1',
+      host: 'local',
+      current: true,
+      askedInApp: true,
+      createdAt: 1,
+      closedAt: null,
+      closeReason: null
+    },
+    worker: {
+      dispatchId: 'disp-1',
+      taskId: 'task',
+      title,
+      agent: 'claude',
+      state: 'working',
+      stopped: false,
+      startFailed: false,
+      host: 'local',
+      hostName: null,
+      worktreeId: null,
+      startedAt: 1,
+      settledAt: null
+    },
+    workspace: { name: 'orca', branch: 'main', head: 'abc', pullRequest: null }
+  })
+  const quoted = note.slice(note.indexOf('worker "') + 'worker "'.length)
+  const shown = quoted.slice(0, quoted.indexOf('"'))
+  expect(shown).toBe(`${'A'.repeat(119)} `)
+  expect(stripLeadingOrcaContextBlocks(`${note}\nPlease deploy`)).toBe('Please deploy')
 })

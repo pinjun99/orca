@@ -8,6 +8,7 @@ import {
 import type { AgentMessageSource } from '../../shared/agent-session/journal/agent-session-message-source'
 import { acpDispatchPrompt } from '../acp/turns/acp-prompt-content'
 import { botIdleItemsNote } from '../bots/bot-active-work'
+import { botMemoryTopicsUpdateText } from '../bots/bot-turn-memory-update'
 import { BOT_UNANSWERED_QUESTION_NOTE } from '../bots/bot-unanswered-question-note'
 import { prependedContextOf } from '../native-chat/agent-session-wire/delivery/structured-agent-session-handover-dispatch'
 import { structuredAgentSessionRideAlong } from '../native-chat/agent-session-wire/structured-agent-session-ride-along'
@@ -313,6 +314,49 @@ it('keeps long native turns when a known note is glued with one newline or none'
     userLine(0, `${BOT_UNANSWERED_QUESTION_NOTE}\n${asked}`),
     replyLine(1, 'Checked.'),
     userLine(2, `${BOT_UNANSWERED_QUESTION_NOTE}${shipped}`),
+    replyLine(3, 'Shipped.')
+  ])
+
+  const reopened = await harness.openAtRest()
+  const items = await harness.readItems(reopened.journal)
+  expect(reopened.journal.cursor()).toEqual(cursor)
+  expect(userItemIds(items)).toEqual([first.userItem.itemId, second.userItem.itemId])
+  expect(items.some((item) => item.body.kind === 'status')).toBe(false)
+})
+
+it('keeps a native turn when a deleted topic is glued to a request that ends in .md', async () => {
+  const sessionId = 'session-60491-glued-deleted-topic'
+  const harness = await setupAntigravityReconcileHarness(sessionId)
+  const deleted = botMemoryTopicsUpdateText(
+    new Map([['old.md', { fingerprint: 'fp', text: 'hello' }]]),
+    new Map()
+  )
+  if (!deleted?.endsWith('Deleted: memory/old.md')) {
+    throw new Error('deleted topic fixture')
+  }
+  const asked = `Please update README.md\nKeep the examples\n${'q'.repeat(20_000)}`
+  const shipped = `Ship the release\n${'r'.repeat(20_000)}`
+  const live = await harness.openForWrite()
+  const first = await seedCompletedNativeTurn(live, {
+    sessionId,
+    clientMessageId: 'msg-readme',
+    prompt: asked,
+    reply: 'Updated.',
+    turnIndex: 1
+  })
+  const second = await seedCompletedNativeTurn(live, {
+    sessionId,
+    clientMessageId: 'msg-ship',
+    prompt: shipped,
+    reply: 'Shipped.',
+    turnIndex: 2
+  })
+  const cursor = live.cursor()
+  await live.close()
+  await harness.writeTranscript([
+    userLine(0, `${deleted}${asked}`),
+    replyLine(1, 'Updated.'),
+    userLine(2, shipped),
     replyLine(3, 'Shipped.')
   ])
 
