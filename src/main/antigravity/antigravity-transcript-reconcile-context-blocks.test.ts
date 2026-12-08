@@ -9,6 +9,12 @@ import type { AgentMessageSource } from '../../shared/agent-session/journal/agen
 import { acpDispatchPrompt } from '../acp/turns/acp-prompt-content'
 import { botIdleItemsNote } from '../bots/bot-active-work'
 import { botMemoryTopicsUpdateText } from '../bots/bot-turn-memory-update'
+import { digestAntigravityText } from './antigravity-transcript-prompt-digests'
+import {
+  findAntigravityReconcileMatchedPrefix,
+  type AntigravityJournalTurn,
+  type AntigravityTranscriptTurn
+} from './antigravity-transcript-turn-matching'
 import { BOT_UNANSWERED_QUESTION_NOTE } from '../bots/bot-unanswered-question-note'
 import { prependedContextOf } from '../native-chat/agent-session-wire/delivery/structured-agent-session-handover-dispatch'
 import { structuredAgentSessionRideAlong } from '../native-chat/agent-session-wire/structured-agent-session-ride-along'
@@ -365,4 +371,38 @@ it('keeps a native turn when a deleted topic is glued to a request that ends in 
   expect(reopened.journal.cursor()).toEqual(cursor)
   expect(userItemIds(items)).toEqual([first.userItem.itemId, second.userItem.itemId])
   expect(items.some((item) => item.body.kind === 'status')).toBe(false)
+})
+
+it('does not match a user-typed deletion line that has no memory-update header', () => {
+  const prompt = 'continue'
+  const typed = 'Deleted: memory/plan.mdcontinue'
+  const journal: AntigravityJournalTurn = {
+    userItemId: 'orca:msg',
+    userTextDigest: digestAntigravityText(prompt),
+    userTextLength: prompt.length,
+    userTextEmpty: false,
+    hasNonText: false,
+    importedOnly: false,
+    hasAssistText: false,
+    assistTextDigest: null,
+    startPosition: { sequence: 1, sequenceIndex: 0 },
+    endPosition: { sequence: 1, sequenceIndex: 0 },
+    turnItemIds: new Set(),
+    unansweredSteer: false
+  }
+  const transcript: AntigravityTranscriptTurn = {
+    user: {
+      recordId: 'step:0',
+      role: 'user',
+      body: { kind: 'message', role: 'user', blocks: [{ type: 'text', text: typed }] },
+      bodyDigest: 'unused',
+      fullText: typed,
+      boundedText: typed
+    },
+    assistants: [],
+    hasAssistText: false,
+    fullAssistDigest: null,
+    boundedAssistDigest: null
+  }
+  expect(findAntigravityReconcileMatchedPrefix([journal], [transcript])).toBe(0)
 })

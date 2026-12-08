@@ -9,6 +9,7 @@ import type {
   AgentJournalItemBody,
   AgentJournalRenderItem
 } from '../../shared/agent-session/journal/agent-session-journal-types'
+import { BOT_MEMORY_TOPICS_CHANGED } from '../bots/bot-turn-memory-update'
 import type { StructuredAgentSessionHistoryJournal } from '../native-chat/agent-session-wire/journal-ingress/structured-agent-session-journal-views'
 import {
   digestAntigravityText,
@@ -85,19 +86,20 @@ function matchesDeletedTopicGlue(
   journalDigest: string,
   journalLength: number
 ): boolean {
-  if (journalLength === 0 || transcriptText.length <= journalLength) {
-    return false
-  }
   const offset = transcriptText.length - journalLength
-  if (offset < '.md'.length || !transcriptText.startsWith('.md', offset - '.md'.length)) {
-    return false
-  }
-  const lineStart = transcriptText.lastIndexOf('\n', offset - 1) + 1
-  if (!transcriptText.startsWith(DELETED_TOPIC_GLUE, lineStart)) {
-    return false
-  }
+  const lineStart = transcriptText.lastIndexOf('\n', Math.max(0, offset - 1)) + 1
   const stem = transcriptText.slice(lineStart + DELETED_TOPIC_GLUE.length, offset - '.md'.length)
-  if (stem.includes('.md') || stem.includes('/') || stem.includes('\\')) {
+  // The topics header is the lead the stripper requires, so a person's own deletion line is not a note.
+  if (
+    journalLength === 0 ||
+    offset < '.md'.length ||
+    !transcriptText.startsWith(`${BOT_MEMORY_TOPICS_CHANGED}\n`) ||
+    !transcriptText.startsWith('.md', offset - '.md'.length) ||
+    !transcriptText.startsWith(DELETED_TOPIC_GLUE, lineStart) ||
+    stem.includes('.md') ||
+    stem.includes('/') ||
+    stem.includes('\\')
+  ) {
     return false
   }
   return digestAntigravityText(transcriptText.slice(offset)) === journalDigest
