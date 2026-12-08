@@ -4,7 +4,7 @@ import { dirname } from 'node:path'
 import type { PipedProcessSpec, ProcessSpec } from '@orca/process-host/process-spec'
 import type { ProviderChild } from './provider-child'
 import { supervisedPosixLaunch, type ProviderSpawnSpec } from './provider-process-supervisor'
-import { DirectProviderChild } from './direct-provider-child'
+import { OwnedDirectProviderChild } from './direct-provider-owned-child'
 import { LegacyProviderChild } from './legacy-provider-child'
 import { providerOwnershipBootId } from './provider-ownership-journal'
 import { DeferredProviderOwner } from './deferred-provider-owner'
@@ -54,14 +54,14 @@ export function spawnProviderProcess(
     if (!route) {
       if (allowWorkerFallback && spawnWorkerReadyNow()) {
         const owner = new DeferredProviderOwner()
-        const child = new DirectProviderChild(owner, spec, bootId)
+        const child = new OwnedDirectProviderChild(owner, spec, bootId)
         void launchProviderOwnerOnWorker(owner, spec, spawnOwner, WORKER_START_BUDGET_MS)
         return child
       }
-      return new DirectProviderChild(spawnOwner(), spec, bootId)
+      return new OwnedDirectProviderChild(spawnOwner(), spec, bootId)
     }
     const owner = new DeferredProviderOwner()
-    const child = new DirectProviderChild(owner, spec, bootId)
+    const child = new OwnedDirectProviderChild(owner, spec, bootId)
     void launchProviderOwner(owner, spec, route, spawnOwner, allowWorkerFallback)
     return child
   }

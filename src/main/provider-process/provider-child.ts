@@ -33,6 +33,8 @@ export type ProviderChild = Pick<
     readonly numericIdentityRetired?: boolean
     /** Detaches an inherited output pipe so surviving descendants never get EPIPE or retain this child. */
     detachInheritedStream?: (stream: 'stdout' | 'stderr') => void
+    /** True only when identity, process group, and ownership marker all show this provider is gone. */
+    proveOwnedWorkloadGone?: () => Promise<boolean>
   }
 
 /** The native owner process: a direct child, or one whose launch completes asynchronously. */

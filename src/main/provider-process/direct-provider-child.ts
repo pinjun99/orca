@@ -34,7 +34,7 @@ export class DirectProviderChild extends EventEmitter implements ProviderChild {
   watcherPid?: number
   pid?: number
   private publication?: Promise<Ownership>
-  private ownership?: Ownership
+  protected ownership?: Ownership
   private control?: Duplex
   private gate?: Writable
   private readonly releaseRaw: () => void
@@ -46,7 +46,7 @@ export class DirectProviderChild extends EventEmitter implements ProviderChild {
   private readonly leaderOutcome: Promise<ProviderLeaderOutcome | null>
   private settled = false
   private failure?: Promise<Error>
-  private readonly faultOwnership = new ProviderFaultOwnership()
+  protected readonly faultOwnership = new ProviderFaultOwnership()
   private reapTask?: Promise<void>
   private reapAbort?: AbortController
   private nativeCompletion?: ProviderControlCompletion

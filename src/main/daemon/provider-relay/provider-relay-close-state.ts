@@ -20,9 +20,8 @@ export class ProviderRelayCloseState {
   private liveClosingCount = 0
   private treeUnproven = false
   /**
-   * The agent exited before its descendants could be captured, so no retry can prove its tree;
-   * its owner proved the process group it led gone (on Windows, ended the job that held its tree),
-   * which is the most this daemon can ever show.
+   * The owned workload was proven gone: the group the owner led (on Windows, the job that held
+   * its tree), or a later close's fresh identity, group, and ownership-marker check.
    */
   private groupClosed = false
   /** The last close found the tree unobservable: no retry here can prove more. */
@@ -92,10 +91,19 @@ export class ProviderRelayCloseState {
       const result = await managed.close(tree, grace === 'brief' ? { grace } : undefined)
       // Latched from the owner's own handle at exit: nothing here probes a pid that may be reused.
       this.treeUnobservable = tree?.treeUnobservable === true
-      this.groupClosed ||=
+      // An unverifiable tree can still be proved gone; a positive live verdict stays held.
+      const ownedGone =
         result.root === 'exited' &&
-        this.treeUnobservable &&
-        (managed.child.groupVerdict === 'exited' || this.endOwnedTree())
+        result.tree !== 'exited' &&
+        result.tree !== 'live' &&
+        result.selfExit !== true &&
+        typeof managed.child.proveOwnedWorkloadGone === 'function' &&
+        (await managed.child.proveOwnedWorkloadGone().catch(() => false)) === true
+      this.groupClosed ||=
+        ownedGone ||
+        (result.root === 'exited' &&
+          this.treeUnobservable &&
+          (managed.child.groupVerdict === 'exited' || this.endOwnedTree()))
       if (this.treeProven(result)) {
         this.treeUnproven = false
       } else if (wasLive || this.treeUnproven || this.liveClosingCount > 0) {
