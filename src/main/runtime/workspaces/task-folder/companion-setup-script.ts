@@ -99,8 +99,12 @@ export async function resolveTrustedCompanionSetupSteps(args: {
       (contentHash === args.approved.approvedSetupHash ||
         args.approved.approvedSetupHashes?.includes(contentHash) === true)
     if (!approved) {
-      // Always fail closed: companion orca.yaml scripts require explicit hash approval.
-      return { steps: [], untrustedMismatch: { contentHash, scriptContent: script } }
+      // Reporting this as a mismatch skips the anchor setup and the review runner hashes
+      // this script against the anchor file ("changed again").
+      console.warn(
+        `[hooks] companion setup skipped for ${member.displayName}: orca.yaml setup was not in the approved content`
+      )
+      continue
     }
 
     steps.push({

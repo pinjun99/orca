@@ -2143,9 +2143,6 @@ async function performLocalWorktreeCreate(
             getRegisteredMemberRepo: (memberRepoId) => store.getRepo(memberRepoId)
           })
         : { steps: [] }
-    if (companionSetup.untrustedMismatch && !setupTrustMismatch) {
-      setupTrustMismatch = companionSetup.untrustedMismatch
-    }
     const setupScript = setupTrustMismatch
       ? undefined
       : buildChainedTaskFolderSetupScript({

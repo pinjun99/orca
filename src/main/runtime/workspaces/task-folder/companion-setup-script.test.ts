@@ -21,7 +21,7 @@ async function makeTempDir(prefix: string): Promise<string> {
 }
 
 describe('companion-setup-script', () => {
-  it('fails closed when approval hashes are supplied and a companion setup script is unapproved', async () => {
+  it('omits an unapproved companion setup and does not report it as the anchor file changing', async () => {
     const root = await makeTempDir('orca-comp-setup-')
     const apiCheckout = path.join(root, 'acme-api')
     const webCheckout = path.join(root, 'acme-web')
@@ -55,11 +55,12 @@ describe('companion-setup-script', () => {
         }
       ],
       setupDecision: 'run',
-      approved: { approvedSetupHash: hashOrcaHookTrustContent('echo "different"') }
+      // Repo-wide trust stores a timestamp only, so create sends no content hash.
+      approved: {}
     })
 
     expect(result.steps).toEqual([])
-    expect(result.untrustedMismatch?.scriptContent).toBe('echo "evil-unapproved"')
+    expect(result.untrustedMismatch).toBeUndefined()
   })
 
   it('chains approved companion setup scripts with isolated subshells and per-repo ORCA paths', async () => {
