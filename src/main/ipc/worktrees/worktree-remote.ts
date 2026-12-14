@@ -18,6 +18,8 @@ import {
 import { qualifyRefWithRemote } from '../../runtime/workspaces/task-folder/task-folder-git'
 import {
   buildChainedTaskFolderSetupScript,
+  companionSetupApprovalsFromTrust,
+  formatSkippedCompanionSetupWarning,
   resolveTrustedCompanionSetupSteps
 } from '../../runtime/workspaces/task-folder/companion-setup-script'
 import type { Store } from '../../persistence/loading-store/store'
@@ -2105,6 +2107,7 @@ async function performLocalWorktreeCreate(
   let setup: CreateWorktreeResult['setup']
   let defaultTabs: CreateWorktreeResult['defaultTabs']
   let setupTrustMismatch: SetupTrustMismatch | undefined
+  let companionSetupWarning: string | undefined
   await timing.time('prepare_setup', async () => {
     const createdYamlHooks = await loadHooksAsync(worktreePath)
     const createdEffectiveHooks = getEffectiveHooksFromConfig(repo, createdYamlHooks)
@@ -2128,6 +2131,15 @@ async function performLocalWorktreeCreate(
         : undefined
     }
     const anchorSetupScript = createdEffectiveHooks?.scripts.setup
+    let memberApprovals: ReturnType<typeof companionSetupApprovalsFromTrust> = {}
+    if (materializedTaskFolder && !setupTrustMismatch) {
+      try {
+        memberApprovals = companionSetupApprovalsFromTrust(runtime.getUIState()?.trustedOrcaHooks)
+      } catch (error) {
+        // No trust record: do not run linked setup. The warning below names each skipped repository.
+        console.warn('[hooks] linked repository setup approvals unavailable:', error)
+      }
+    }
     const companionSetup =
       materializedTaskFolder && !setupTrustMismatch
         ? await resolveTrustedCompanionSetupSteps({
@@ -2135,10 +2147,14 @@ async function performLocalWorktreeCreate(
             anchorCheckoutPath: created.path,
             members: materializedTaskFolder.members,
             setupDecision,
-            approved: args,
+            memberApprovals,
             getRegisteredMemberRepo: (memberRepoId) => store.getRepo(memberRepoId)
           })
-        : { steps: [] }
+        : { steps: [], skipped: [] }
+    companionSetupWarning = formatSkippedCompanionSetupWarning(companionSetup.skipped)
+    if (companionSetupWarning) {
+      console.warn(`[hooks] ${companionSetupWarning}`)
+    }
     const setupScript = setupTrustMismatch
       ? undefined
       : buildChainedTaskFolderSetupScript({
@@ -2216,6 +2232,7 @@ async function performLocalWorktreeCreate(
   const createWarning = [
     staleBaseWarning,
     includeCopyWarning,
+    companionSetupWarning,
     addResult.upstreamWarning,
     stagedStartup.warning
   ]
