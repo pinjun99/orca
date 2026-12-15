@@ -8,7 +8,7 @@ export type BotHomeProviderRecord = {
   providerSwitchedAtFence?: number
 }
 
-/** True when opening this Home would retire it for a chat on the bot's current agent. */
+/** True when this Home still runs an agent other than the bot's, and an in-chat switch did not choose it. */
 export function botHomeRetiredByAgentChange(
   bot: Pick<Bot, 'agent' | 'chatAgent' | 'shares'>,
   of: BotHomeOf,

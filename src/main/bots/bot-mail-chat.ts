@@ -15,8 +15,8 @@ import { indexedBotHomeRoot } from './bot-stale-home-release'
 import { pausedBotChatHoldsMail } from './bot-paused-mail'
 import { botHome, type BotHomeOf } from '../../shared/bots/bot-home-of'
 
-/** A reachable chat that is a Home the bot's agent no longer runs. Mail replaces that Home instead
- *  of starting another turn on the previous provider. */
+/** A reachable chat that is a Home the bot's agent no longer runs. The Home stays; the send follows
+ *  the saved agent instead of starting another turn on the previous provider. */
 export function retiredHomeForMail(
   bot: Bot,
   chatId: string,
@@ -33,7 +33,7 @@ export function retiredHomeForMail(
 
 /** The session mail for `chatId` reaches; its person's Home Chat once that chat takes none (a room
  *  deleted or left, a chat closed), so item changes and worker reports are never left without a reader.
- *  A Home still bound to the provider the bot left is replaced first, the same as its next open. */
+ *  A Home still bound to the provider the bot left stays open. Its next send follows the saved agent. */
 export async function botMailSession(
   runtime: OrcaRuntimeService,
   bot: Bot,

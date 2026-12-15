@@ -257,7 +257,7 @@ export function createStructuredMailboxPointerHost(
     },
 
     async send(input) {
-      // Replacing a Home the bot no longer runs must not start a turn on the previous provider.
+      // A paused bot, or a Home whose agent cannot be read, does not start a turn.
       if (await releaseArmedStaleHome(input.sessionId)) {
         return { kind: 'refused' }
       }

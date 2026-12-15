@@ -11,6 +11,7 @@ import {
   botMailSessionStillCurrent,
   retiredHomeForMail
 } from '../../../bots/bot-mail-chat'
+import { readdressUnreadItemMail } from '../../../bots/bot-chat-replacement'
 import { pausedBotChatHoldsMail } from '../../../bots/bot-paused-mail'
 import { parseOrcaSessionAddress } from '../../../../shared/agent-session/identity/orca-session-address'
 import { ownerCommentAttachmentBody } from '../../../bots/bot-item-comment-attachment-body'
@@ -160,21 +161,17 @@ export async function sendBotItemMail(
   if (existing) {
     const owner = runtime.bots.list().find((entry) => entry.id === owed.ownerBotId)
     const addressed = parseOrcaSessionAddress(existing.to_handle)
-    // A row already with the chat that takes mail is delivered. One still naming the Home the bot
-    // left is not, until replacement points it at the new Home.
+    // A row already with the chat that takes mail is delivered. One stamped while that Home still
+    // ran the previous agent is not: the Home stays, and the stamp is cleared so the next send
+    // follows the saved agent.
     if (!owner || !addressed || !retiredHomeForMail(owner, owed.chatId, addressed)) {
       return true
     }
     if (owner.paused && pausedBotChatHoldsMail(runtime, addressed)) {
       return true
     }
-    const sessionId = await botMailSession(runtime, owner, owed.chatId)
-    const to = `orca_session_id:${sessionId}`
-    if (db.getMessageById(id)?.to_handle !== to) {
-      return false
-    }
-    // The row moved onto the new Home. Wake that mailbox; the old delivery stamp was cleared.
-    runtime.notifyMessageArrived?.(to, 'status')
+    readdressUnreadItemMail(db, addressed, addressed)
+    runtime.notifyMessageArrived?.(`orca_session_id:${addressed}`, 'status')
     return true
   }
   const mail = botItemChangeMail(owed.changes)

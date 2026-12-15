@@ -10,7 +10,6 @@ import type { StructuredAgentSessionHost } from '../native-chat/agent-session-wi
 import { agentSessionRecordFixture } from '../native-chat/testing/agent-session-record-test-fixture'
 import { OrchestrationDb } from '../runtime/orchestration/db/orchestration-db'
 import { createStructuredMailboxPointerHost } from '../runtime/orchestration/mailbox/structured-pointer/structured-mailbox-pointer-host'
-import * as sessionCreate from '../runtime/rpc/methods/structured-sessions/creation/structured-agent-session-create'
 import { botItemMailId, sendBotItemMail } from '../runtime/rpc/methods/bots-items-mail'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
 import { makeTestBot } from './bot.test-fixture'
@@ -31,8 +30,6 @@ function rig(input: {
   provider: BotAgent
   switched?: boolean
   paused?: boolean
-  /** Close succeeds and a new Home is saved, so replacement can finish. */
-  replace?: boolean
   /** Reading the session record throws. */
   lookupFails?: boolean
 }): {
@@ -62,28 +59,6 @@ function rig(input: {
   }
   const mail = new OrchestrationDb(':memory:')
   let closes = 0
-  if (input.replace) {
-    vi.spyOn(sessionCreate, 'createStructuredAgentSessionForWorktree').mockImplementation(
-      async (args) => {
-        const sessionId = args.envelope.sessionId
-        records.set(
-          sessionId,
-          agentSessionRecordFixture({
-            sessionId,
-            provider: input.agent,
-            location: { workspaceId: folderWorkspaceKey(bot.folderWorkspaceId) }
-          })
-        )
-        // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: the Home open only reads ok; the id is the envelope's.
-        return {
-          ok: true,
-          value: { sessionId }
-        } as unknown as Awaited<
-          ReturnType<typeof sessionCreate.createStructuredAgentSessionForWorktree>
-        >
-      }
-    )
-  }
   // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: reach and replace read only these host fields.
   setStructuredAgentSessionHost({
     deps: {
@@ -114,9 +89,6 @@ function rig(input: {
     },
     close: async (sessionId: string) => {
       closes += 1
-      if (!input.replace) {
-        throw new Error('no-close')
-      }
       const saved = records.get(sessionId)
       if (saved) {
         saved.lease = {
@@ -167,12 +139,11 @@ function insertItemMail(mail: OrchestrationDb): void {
 }
 
 describe('bot mail after an agent change', () => {
-  it('does not wake a Home still bound to the previous provider', async () => {
-    const { runtime, mail } = rig({ agent: 'claude', provider: 'grok' })
+  it('keeps mailing the same Home after an agent change', async () => {
+    const { runtime, mail, closes } = rig({ agent: 'claude', provider: 'grok' })
     try {
-      await expect(botMailSession(runtime, runtime.bots.list()[0]!, HOME)).rejects.toThrow(
-        'bot_chat_close_failed: no-close'
-      )
+      expect(await botMailSession(runtime, runtime.bots.list()[0]!, HOME)).toBe(HOME)
+      expect(closes()).toBe(0)
     } finally {
       mail.close()
     }
@@ -196,10 +167,11 @@ describe('bot mail after an agent change', () => {
     }
   })
 
-  it('refuses a turn on a Home the bot left when that Home cannot be replaced yet', async () => {
-    const { runtime, mail } = rig({ agent: 'claude', provider: 'grok' })
+  it('does not refuse a wake on a Home the bot left', async () => {
+    const { runtime, mail, closes } = rig({ agent: 'claude', provider: 'grok' })
     try {
-      expect(await releaseStaleBotHome(runtime, HOME)).toBe(true)
+      expect(await releaseStaleBotHome(runtime, HOME)).toBe(false)
+      expect(closes()).toBe(0)
     } finally {
       mail.close()
     }
@@ -214,49 +186,18 @@ describe('bot mail after an agent change', () => {
     }
   })
 
-  it('does not start a structured turn when that wake must leave the previous agent', async () => {
+  it('does not refuse a structured wake on a Home that follows the saved agent', async () => {
     const { runtime, mail } = rig({ agent: 'claude', provider: 'grok' })
     armBotMail(runtime)
-    const host = createStructuredMailboxPointerHost({
-      narrowBatch: () => ({ messages: [], ended: [] }),
-      beforeSend: () => {},
-      mailHeld: () => false
-    })
     try {
-      await expect(
-        host.send({
-          sessionId: HOME,
-          dispatchId: null,
-          operationId: 'op-stale-home',
-          expectedRuntimeFence: 1,
-          body: { kind: 'message', role: 'user', blocks: [{ type: 'text', text: 'status' }] },
-          stillOwed: () => true
-        })
-      ).resolves.toEqual({ kind: 'refused' })
+      expect(await releaseArmedStaleHome(HOME)).toBe(false)
     } finally {
       mail.close()
     }
   })
 
-  it('puts an item message already addressed to the old Home on the replacement', async () => {
-    const { runtime, mail, bot } = rig({ agent: 'claude', provider: 'grok', replace: true })
-    insertItemMail(mail)
-    try {
-      expect(await releaseStaleBotHome(runtime, HOME)).toBe(true)
-      const next = bot().chatSessionId
-      expect(next).not.toBe(HOME)
-      expect(mail.getMessageById(ITEM)).toMatchObject({
-        to_handle: `orca_session_id:${next}`,
-        delivered_at: null,
-        read: 0
-      })
-    } finally {
-      mail.close()
-    }
-  })
-
-  it('does not treat that item message as delivered while it still names the old Home', async () => {
-    const { runtime, mail, bot } = rig({ agent: 'claude', provider: 'grok', replace: true })
+  it('clears the delivery stamp on item mail that still names the Home the bot left', async () => {
+    const { runtime, mail, bot, closes } = rig({ agent: 'claude', provider: 'grok' })
     insertItemMail(mail)
     const owed = {
       id: 1,
@@ -266,10 +207,10 @@ describe('bot mail after an agent change', () => {
     }
     try {
       expect(await sendBotItemMail(runtime, owed)).toBe(true)
-      const next = bot().chatSessionId
-      expect(next).not.toBe(HOME)
+      expect(bot().chatSessionId).toBe(HOME)
+      expect(closes()).toBe(0)
       expect(mail.getMessageById(ITEM)).toMatchObject({
-        to_handle: `orca_session_id:${next}`,
+        to_handle: `orca_session_id:${HOME}`,
         delivered_at: null,
         read: 0
       })

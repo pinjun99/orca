@@ -35,18 +35,14 @@ export async function closeReplacedBotChat(
   return close(sessionId, { runtime, skipBotHandover: true })
 }
 
-/** Unread item mail has no Run, so a Home replacement leaves it addressed to the chat that stopped.
- *  Point it at the new Home and clear the delivery stamp: the old chat's reserve is not delivery. */
+/** Unread item mail has no Run. A replaced Home is pointed at its successor. The same Home, after an
+ *  agent change, keeps the address and loses the delivery stamp: that reserve was the previous agent. */
 export function readdressUnreadItemMail(
   db: OrchestrationDb,
   fromSessionId: string,
   toSessionId: string
 ): void {
-  if (
-    !isOrcaSessionId(fromSessionId) ||
-    !isOrcaSessionId(toSessionId) ||
-    fromSessionId === toSessionId
-  ) {
+  if (!isOrcaSessionId(fromSessionId) || !isOrcaSessionId(toSessionId)) {
     return
   }
   const from = formatOrcaSessionAddress(fromSessionId)

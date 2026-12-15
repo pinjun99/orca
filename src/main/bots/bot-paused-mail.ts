@@ -17,7 +17,7 @@ type BotMailRuntime = {
 /** Whether `sessionId` is one of a paused bot's own chats: its mail waits unread until the bot is
  *  resumed. Workers running in the bot's home keep taking theirs. */
 export function pausedBotChatHoldsMail(runtime: BotMailRuntime, sessionId: string): boolean {
-  // Every mail check remembers the runtime, so a later wake can replace a Home on the previous agent.
+  // Every mail check remembers the runtime, so a later wake can see which bot that Home belongs to.
   armBotMail(runtime)
   if (!botOfSession(runtime.bots, sessionId)?.paused) {
     return false
